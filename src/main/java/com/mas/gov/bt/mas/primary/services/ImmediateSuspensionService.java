@@ -842,6 +842,10 @@ public class ImmediateSuspensionService {
                     LocalDateTime now = LocalDateTime.now();
                     app.setCurrentStatus("SUSPENDED");
                     app.setPromoterReviewedAt(now);
+                    // Date the suspension took effect. Written only here, so it is never
+                    // overwritten by later reviews; the report service counts
+                    // "days since suspension" and filters its date range from this.
+                    app.setApprovedAt(now);
 
                     String leaseType = siteLeaseTypeFor(app.getApplicationFrom());
 
