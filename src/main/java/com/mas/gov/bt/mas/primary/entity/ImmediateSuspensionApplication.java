@@ -102,8 +102,13 @@ public class ImmediateSuspensionApplication {
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    // Date the suspension took effect (set on "Suspended")
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
+
+    // Date the suspension was lifted (set on "Lifting"); NULL while still suspended
+    @Column(name = "lifted_at")
+    private LocalDateTime liftedAt;
 
     @Column(name = "rejected_at")
     private LocalDateTime rejectedAt;

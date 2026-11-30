@@ -909,6 +909,9 @@ public class ImmediateSuspensionService {
                     LocalDateTime now = LocalDateTime.now();
                     app.setCurrentStatus("SUSPENSION LIFTED");
                     app.setPromoterReviewedAt(now);
+                    // Kept separate from approved_at (the suspension date) so the report can
+                    // show how long the licence was suspended.
+                    app.setLiftedAt(now);
 
                     String leaseType = siteLeaseTypeFor(app.getApplicationFrom());
                     siteProvisioningService.setSiteActive(leaseType, app.getApplicationNumber(), true);
