@@ -13,4 +13,11 @@ public interface GewogLookupRepository extends JpaRepository<GewogLookup, Intege
     Optional<GewogLookup> findByGewogSerialNo(Integer i);
 
     GewogLookup findByGewogName(String gewog);
+
+    // Case/whitespace-insensitive and list-returning: gewog names aren't unique in
+    // t_gewog_lookup (e.g. 20 "Unknown" rows), so callers handle 0..n matches.
+    @org.springframework.data.jpa.repository.Query(
+            "select g from GewogLookup g where lower(trim(g.gewogName)) = lower(trim(:name))")
+    java.util.List<GewogLookup> findAllByGewogNameNormalized(
+            @org.springframework.data.repository.query.Param("name") String name);
 }
