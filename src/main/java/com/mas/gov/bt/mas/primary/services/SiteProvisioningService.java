@@ -1,5 +1,6 @@
 package com.mas.gov.bt.mas.primary.services;
 
+import com.mas.gov.bt.mas.primary.entity.GewogLookup;
 import com.mas.gov.bt.mas.primary.entity.MiningLeaseApplication;
 import com.mas.gov.bt.mas.primary.entity.MiningLeaseRenewalApplication;
 import com.mas.gov.bt.mas.primary.entity.QuarryLeaseApplication;
@@ -7,11 +8,13 @@ import com.mas.gov.bt.mas.primary.entity.SiteMaster;
 import com.mas.gov.bt.mas.primary.entity.StockLiftingApplication;
 import com.mas.gov.bt.mas.primary.entity.SurfaceCollectionAuctionApplication;
 import com.mas.gov.bt.mas.primary.entity.SurfaceCollectionPermitEntity;
+import com.mas.gov.bt.mas.primary.repository.GewogLookupRepository;
 import com.mas.gov.bt.mas.primary.repository.SiteMasterRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -30,9 +33,12 @@ public class SiteProvisioningService {
     private static final String STOCK_LIFTING_TYPE = "STOCK_LIFTING";
 
     private final SiteMasterRepository siteMasterRepository;
+    private final GewogLookupRepository gewogLookupRepository;
 
-    public SiteProvisioningService(SiteMasterRepository siteMasterRepository) {
+    public SiteProvisioningService(SiteMasterRepository siteMasterRepository,
+                                   GewogLookupRepository gewogLookupRepository) {
         this.siteMasterRepository = siteMasterRepository;
+        this.gewogLookupRepository = gewogLookupRepository;
     }
 
     /**
@@ -115,6 +121,8 @@ public class SiteProvisioningService {
         site.setLeaseType(SURFACE_COLLECTION_TYPE);
         site.setLeaseApplicationId(entity.getId());
         site.setLeaseApplicationNumber(entity.getApplicationNo());
+        // Manual entry stores the request's dzongkhag id in the free-text dzongkhag column
+        applyLocation(site, entity.getGewog(), entity.getDzongkhag());
         site.setPlace(joinLocation(entity.getPlaceVillage(), entity.getGewog(), entity.getDzongkhag()));
         site.setCreatedBy("system-scp-approval");
         siteMasterRepository.save(site);
@@ -140,11 +148,68 @@ public class SiteProvisioningService {
         site.setLeaseType(STOCK_LIFTING_TYPE);
         site.setLeaseApplicationId(app.getId());
         site.setLeaseApplicationNumber(app.getApplicationNo());
+        applyLocation(site, app.getGewog(), app.getDzongkhagId() != null ? app.getDzongkhagId() : app.getDzongkhag());
         site.setPlace(joinLocation(app.getPlaceVillage(), app.getGewog(), app.getDzongkhag()));
         site.setCreatedBy("system-stocklifting-approval");
         siteMasterRepository.save(site);
         log.info("Provisioned site '{}' for approved stock lifting application {}", site.getSiteName(), app.getApplicationNo());
         return site;
+    }
+
+    /**
+     * Stamps gewog_name_id (t_gewog_lookup.gewog_serial_no) and dzongkhag_id onto a new site.
+     * mas-backend-masters' my-sites derives the site's regionalId from gewog_name_id.
+     */
+    private void applyLocation(SiteMaster site, String gewog, String dzongkhagId) {
+        GewogLookup lookup = resolveGewog(gewog, dzongkhagId);
+        if (lookup != null) {
+            site.setGewogNameId(String.valueOf(lookup.getGewogSerialNo()));
+            // t_gewog_lookup.dzongkhag_serial_no is t_dzongkhag_lookup.id
+            site.setDzongkhagId(lookup.getDzongkhagSerialNo() != null
+                    ? String.valueOf(lookup.getDzongkhagSerialNo())
+                    : (parseIntOrNull(dzongkhagId) != null ? dzongkhagId.trim() : null));
+        } else if (parseIntOrNull(dzongkhagId) != null) {
+            site.setDzongkhagId(dzongkhagId.trim());
+        }
+    }
+
+    /**
+     * The gewog column holds a gewog_id code (e.g. "0101") for manual entries and a gewog
+     * name for regular applications; accepts either. Name matches must be unique, narrowed
+     * by dzongkhag when known. Never throws, so provisioning can't block the entry/approval.
+     */
+    private GewogLookup resolveGewog(String gewog, String dzongkhagId) {
+        if (gewog == null || gewog.isBlank()) {
+            return null;
+        }
+        Object byCode = gewogLookupRepository.findByGewogId(gewog.trim()).orElse(null);
+        if (byCode instanceof GewogLookup g) {
+            return g;
+        }
+        List<GewogLookup> matches = gewogLookupRepository.findAllByGewogNameNormalized(gewog);
+        Integer dzongkhagSerialNo = parseIntOrNull(dzongkhagId);
+        if (matches.size() > 1 && dzongkhagSerialNo != null) {
+            matches = matches.stream()
+                    .filter(m -> dzongkhagSerialNo.equals(m.getDzongkhagSerialNo()))
+                    .toList();
+        }
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+        log.warn("Could not resolve gewog '{}' (dzongkhag {}) to a single t_gewog_lookup row: {} matches; "
+                + "site will have no gewog/region", gewog, dzongkhagId, matches.size());
+        return null;
+    }
+
+    private static Integer parseIntOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private String joinLocation(String... parts) {
@@ -172,7 +237,7 @@ public class SiteProvisioningService {
         site.setGewogNameId(app.getGewogId() != null ? String.valueOf(app.getGewogId().getGewogSerialNo()) : null);
         site.setNearestVillageId(app.getVillageId() != null
                 ? String.valueOf(app.getVillageId().getVillageSerialNo()) : null);
-        site.setPlace(app.getDzongkhagId().getDzongkhagName());
+        site.setPlace(app.getDzongkhagId() != null ? app.getDzongkhagId().getDzongkhagName() : null);
         site.setCreatedBy("system-lease-approval");
         siteMasterRepository.save(site);
 
