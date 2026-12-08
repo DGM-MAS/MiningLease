@@ -1868,11 +1868,13 @@ public class MiningLeaseService {
                     }
                     smsClient.sendApplicationStatusSms(app.getApplicantUserId(), app.getApplicationNumber(), "MLA Issued");
 
-                    if (app.getCreatedBy() != null) {
+                    Long promoterUserId = app.getApplicantUserId() != null ? app.getApplicantUserId() : app.getCreatedBy();
+                    if (promoterUserId != null) {
                         String title = "Mining lease application MLA has been signed by the Director.";
-                        String message = "Director has signed MLA Application No. " + app.getApplicationNumber() + "Please deposit an upfront EBB amount of Nu:" +app.getUpfrontPaymentAmount()+ " or an equivalent amount of Bank Guarantee in system and submit the original to  the DGM with validity till " + app.getLeaseEndDate();
+                        // Same amount as the email above (approvedErb) so the two never disagree.
+                        String message = "Director has signed MLA Application No. " + app.getApplicationNumber() + ". Please deposit an upfront EBB amount of Nu: " + app.getApprovedErb() + " or an equivalent amount of Bank Guarantee in system and submit the original to the DGM with validity till " + app.getLeaseEndDate() + ".";
                         String serviceId = MENU_ID_PROMOTER;
-                        notificationClient.sendUserNotification(title, message, app.getCreatedBy(), serviceId, "STAFF", true, app.getApplicationNumber());
+                        notificationClient.sendUserNotification(title, message, promoterUserId, serviceId, "CITIZEN", true, app.getApplicationNumber());
                     }
 
                     assert master != null;
@@ -3299,6 +3301,16 @@ public class MiningLeaseService {
                                 "Mining Engineer BG Review",
                                 request.getRemarks());
                     }
+                    if (app.getApplicantUserId() != null) {
+                        String title = "Bank Guarantee resubmission required.";
+                        String message = "Mining Engineer has requested resubmission of the Bank Guarantee for Application No. "
+                                + app.getApplicationNumber()
+                                + (request.getRemarks() != null && !request.getRemarks().isBlank()
+                                        ? ". Remarks: " + request.getRemarks()
+                                        : "")
+                                + ". Please upload the revised Bank Guarantee in the system.";
+                        notificationClient.sendUserNotification(title, message, app.getApplicantUserId(), MENU_ID_PROMOTER, "CITIZEN", true, app.getApplicationNumber());
+                    }
                     smsClient.sendApplicationStatusSms(app.getApplicantUserId(), app.getApplicationNumber(), "Revision Required");
                 }
                 default -> throw new IllegalArgumentException("Application status not recognized");
@@ -3580,6 +3592,17 @@ public class MiningLeaseService {
                     String serviceId = MENU_ID_PROMOTER;
                     notificationClient.sendUserNotification(title, message, quarryLeaseApplication1.getApplicantUserId(), serviceId, "CITIZEN", false, quarryLeaseApplication1.getApplicationNumber());
                 }
+
+                if (quarryLeaseApplication1.getApplicantEmail() != null && !quarryLeaseApplication1.getApplicantEmail().isBlank()) {
+                    notificationClient.sendStatusUpdateNotification(
+                            quarryLeaseApplication1.getApplicantEmail(),
+                            quarryLeaseApplication1.getApplicantName(),
+                            quarryLeaseApplication1.getApplicationNumber(),
+                            "MLA Submitted - Bank Guarantee Required",
+                            "Please deposit an upfront EBB amount of Nu: " + quarryLeaseApplication1.getApprovedErb()
+                                    + " or an equivalent amount of Bank Guarantee in system and submit the original to the DGM.");
+                }
+                smsClient.sendApplicationStatusSms(quarryLeaseApplication1.getApplicantUserId(), quarryLeaseApplication1.getApplicationNumber(), "Bank Guarantee Required");
 
             }else {
                 throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND);

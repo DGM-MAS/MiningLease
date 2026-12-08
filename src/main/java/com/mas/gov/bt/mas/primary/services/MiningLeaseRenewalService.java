@@ -86,6 +86,8 @@ public class MiningLeaseRenewalService {
 
     private final com.mas.gov.bt.mas.primary.client.WorkflowAssignmentClient workflowAssignmentClient;
 
+    private final com.mas.gov.bt.mas.primary.integration.SmsClient smsClient;
+
     /** payment_master.service_code for Mining Lease fee rows — deliberately the same value
      *  MiningLeaseService.SERVICE_CODE uses, NOT this class's own SERVICE_CODE constant
      *  above (which is a different, task-routing-only string, "MINING LEASE RENEWAL"). */
@@ -629,6 +631,8 @@ public class MiningLeaseRenewalService {
                                     app.getApplicantName(),
                                     app.getApplicationNumber());
                         }
+
+                        notifyPromoterBankGuaranteeRequired(app);
                     }
                 }
                 case "Rejected" -> {
@@ -751,7 +755,39 @@ public class MiningLeaseRenewalService {
                     app.getApplicantName(),
                     app.getApplicationNumber());
         }
+
+        notifyPromoterBankGuaranteeRequired(app);
+
         log.info("ERB regularization payment confirmed — application {} transitioned to APPROVED BY DIRECTOR", applicationNo);
+    }
+
+    /**
+     * Tells the promoter, once the Director has signed the renewal MLA (APPROVED BY
+     * DIRECTOR), to deposit the upfront EBB amount or an equivalent Bank Guarantee —
+     * by email, in-app notification and SMS, mirroring MiningLeaseService.
+     */
+    private void notifyPromoterBankGuaranteeRequired(MiningLeaseRenewalApplication app) {
+
+        if (app.getApplicantEmail() != null && !app.getApplicantEmail().isBlank()) {
+            notificationClient.sendApprovalMLANotification(
+                    app.getApplicantEmail(),
+                    app.getApplicantName(),
+                    app.getApplicationNumber(),
+                    app.getApprovedErb()
+            );
+        }
+
+        if (app.getCreatedBy() != null) {
+            String title = "Mining lease renewal MLA has been signed by the Director.";
+            String message = "Director has signed the MLA for renewal Application No. " + app.getApplicationNumber()
+                    + ". Please deposit an upfront EBB amount of Nu: " + app.getApprovedErb()
+                    + " or an equivalent amount of Bank Guarantee in system and submit the original to the DGM"
+                    + (app.getLeaseEndDate() != null ? " with validity till " + app.getLeaseEndDate() : "")
+                    + ".";
+            notificationClient.sendUserNotification(title, message, app.getCreatedBy(), MENU_ID_APPLICANT, "CITIZEN", true, app.getApplicationNumber());
+        }
+
+        smsClient.sendApplicationStatusSms(app.getCreatedBy(), app.getApplicationNumber(), "MLA Issued");
     }
 
     private PaymentInitiationRequest buildErbPaymentRequest(MiningLeaseRenewalApplication app, String serviceCode, BigDecimal payableAmount) {
@@ -986,12 +1022,17 @@ public class MiningLeaseRenewalService {
                                 request.getRemarks());
                     }
                     if (app.getCreatedBy() != null) {
-                        String title = "Mining lease application Revision Required.";
-                        String message = "Mining Engineer has requested BG resubmission. Application No. " + app.getApplicationNumber() + "Your FMFS is approved by the department, please submit IEE/EIA to DECC for the issuance of EC”. After getting the EC Please upload the EC in the system.";
+                        String title = "Bank Guarantee resubmission required.";
+                        String message = "Mining Engineer has requested resubmission of the Bank Guarantee for renewal Application No. "
+                                + app.getApplicationNumber()
+                                + (request.getRemarks() != null && !request.getRemarks().isBlank()
+                                        ? ". Remarks: " + request.getRemarks()
+                                        : "")
+                                + ". Please upload the revised Bank Guarantee in the system.";
                         String serviceId = MENU_ID_APPLICANT;
-                        notificationClient.sendUserNotification(title, message, app.getCreatedBy(), serviceId, "STAFF", true, app.getApplicationNumber());
+                        notificationClient.sendUserNotification(title, message, app.getCreatedBy(), serviceId, "CITIZEN", true, app.getApplicationNumber());
                     }
-//                    smsClient.sendApplicationStatusSms(app.getApplicantUserId(), app.getApplicationNumber(), "Revision Required");
+                    smsClient.sendApplicationStatusSms(app.getCreatedBy(), app.getApplicationNumber(), "Revision Required");
                 }
                 default -> throw new IllegalArgumentException("Application status not recognized");
             }
