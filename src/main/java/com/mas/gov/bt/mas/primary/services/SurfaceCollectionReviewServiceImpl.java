@@ -206,11 +206,16 @@ public class SurfaceCollectionReviewServiceImpl
         applicationMaster.setCurrentStatus("BG RESUBMIT");
         applicationMasterRepository.save(applicationMaster);
 
-        Long promoterId = surfaceCollectionAuctionApplication1.getBidWinner().getPromoterId();
-        createTask(applicationMaster , surfaceCollectionAuctionApplication1,"PROMOTER", promoterId, surfaceCollectionAuctionApplication1.getAssignedMdUserId() );
+        Long promoterId = surfaceCollectionAuctionApplication1.getBidWinner() != null
+                ? surfaceCollectionAuctionApplication1.getBidWinner().getPromoterId()
+                : null;
+        // PROMOTER task: assigned by the reviewing MD, to the promoter (arguments were swapped).
+        createTask(applicationMaster , surfaceCollectionAuctionApplication1,"PROMOTER", userId, promoterId);
 
-        UserWorkloadProjection userPromoterDetails =
-                auctionRepository.findUserDetails(promoterId);
+        // The promoter is a citizen (t_citizens), not a staff user.
+        UserWorkloadProjection userPromoterDetails = promoterId != null
+                ? auctionRepository.findCitizenById(promoterId)
+                : null;
 
         SurfaceCollectionPermitReview review = new SurfaceCollectionPermitReview();
 
@@ -224,23 +229,23 @@ public class SurfaceCollectionReviewServiceImpl
         }catch (BusinessException e){
             throw new BusinessException(ErrorCodes.DATA_INTEGRITY_VIOLATION, "Data VIOLATION. While saving reviews for this application.", e.getCause());
         }
-        // Notification and Email
-        if (userPromoterDetails.getEmail() != null) {
+        // Notification and Email. The resubmission request is already saved, so a missing
+        // promoter account / email is logged rather than failing the MD's action.
+        if (userPromoterDetails != null && userPromoterDetails.getEmail() != null && !userPromoterDetails.getEmail().isBlank()) {
             notificationClient.sendSurfaceCollectionAuctionMailToPromoterBGResubmit(
                     userPromoterDetails.getEmail(),
                     userPromoterDetails.getUsername(),
                     surfaceCollectionAuctionApplication1.getApplicationNo());
-        }else {
-            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND, "No Email address found for promoter.");
+        } else {
+            log.warn("Promoter {} not found or has no email; BG resubmission email for auction {} not sent",
+                    promoterId, surfaceCollectionAuctionApplication1.getApplicationNo());
         }
 
-        if(userPromoterDetails.getUserId()!= null) {
+        if (userPromoterDetails != null && userPromoterDetails.getUserId() != null) {
             String title = "Bank guarantor details has been reviewed.";
             String message = "Bank guarantor details has been reviewed for surface collection auction. Application No. "+ surfaceCollectionAuctionApplication1.getApplicationNo();
             String serviceId = MENU_ID_PROMOTER;
             notificationClient.sendUserNotification(title, message, userPromoterDetails.getUserId(), serviceId, "CITIZEN", true, surfaceCollectionAuctionApplication1.getApplicationNo());
-        }else {
-            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND, "Promoter Email Address not found.");
         }
 
         return map(review);

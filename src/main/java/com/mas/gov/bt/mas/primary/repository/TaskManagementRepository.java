@@ -35,8 +35,29 @@ public interface TaskManagementRepository extends JpaRepository<TaskManagement, 
     @Query("SELECT COUNT(t) FROM TaskManagement t WHERE t.assignedToRole = :role AND t.taskStatus = 'PENDING'")
     Long countPendingTasksByRole(@Param("role") String role);
 
-    @Query("SELECT t FROM TaskManagement t WHERE t.taskStatus = 'PENDING' AND t.deadlineDate IS NOT NULL AND t.deadlineDate < :now")
-    List<TaskManagement> findOverdueTasks(@Param("now") LocalDateTime now);
+    /**
+     * Overdue tasks that still need a reminder. Services store the application's
+     * status in taskStatus (not "PENDING") and rarely mark old tasks completed, so a
+     * task counts as open when it is the latest task of its application/service and
+     * its status is not a closed one. Only deadlines in [:since, :now) are considered,
+     * and each task is reminded once (overdueNotifiedAt).
+     */
+    @Query("""
+        SELECT t FROM TaskManagement t
+        WHERE t.deadlineDate IS NOT NULL
+          AND t.deadlineDate < :now
+          AND t.deadlineDate >= :since
+          AND t.overdueNotifiedAt IS NULL
+          AND (t.taskStatus IS NULL OR t.taskStatus NOT IN :closedStatuses)
+          AND t.assignedAt = (
+              SELECT MAX(t2.assignedAt) FROM TaskManagement t2
+              WHERE t2.applicationNumber = t.applicationNumber
+                AND t2.serviceCode = t.serviceCode
+          )
+    """)
+    List<TaskManagement> findOverdueTasks(@Param("now") LocalDateTime now,
+                                          @Param("since") LocalDateTime since,
+                                          @Param("closedStatuses") List<String> closedStatuses);
 
 //    List<TaskManagement> findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(String applicationNumber, String assigned, String geologist);
 

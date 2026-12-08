@@ -82,6 +82,28 @@ public interface MineRestorationApplicationRepository extends JpaRepository<Mine
     """, nativeQuery = true)
     UserWorkloadProjection findMEWithLeastWorkload(Long regionId);
 
+    // Auto-assign the Regional Coordinator (role 19, same role id as the Temporary
+    // Closure RC) who verifies progress reports, by fewest reports awaiting verification.
+    @Query(value = """
+        SELECT
+            u.id AS userId,
+            u.email AS email,
+            u.username AS userName,
+            COUNT(p.id) AS workload
+        FROM mas_db.users u
+        JOIN mas_db.user_roles ur ON u.id = ur.user_id
+        LEFT JOIN mas_db.t_mine_restoration_progress_report p
+            ON p.assigned_rc_user_id = u.id
+            AND p.status = 'PROGRESS_REPORT_SUBMITTED'
+        WHERE ur.role_id = 19
+          AND u.account_status = 'ACTIVE'
+          AND u.region_id = :regionId
+        GROUP BY u.id, u.email, u.username
+        ORDER BY workload ASC
+        LIMIT 1
+    """, nativeQuery = true)
+    UserWorkloadProjection findRCWithLeastWorkload(Long regionId);
+
     // All applications for Director (full oversight)
     @Query("""
         SELECT r FROM MineRestorationApplication r

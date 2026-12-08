@@ -198,11 +198,13 @@ public class ManualMiningLeaseService {
             MiningLeaseApplication app = findApplicationById(application.getId());
             ApplicationMaster master1 = app.getApplicationMaster();
 
-            if (app.getApplicantEmail() != null) {
+            // Drafts are not approved yet: only notify on the final (non-draft) save.
+            if (!isDraft && app.getApplicantEmail() != null && !app.getApplicantEmail().isBlank()) {
                 notificationClient.sendApprovalNotification(
                         app.getApplicantEmail(),
                         app.getApplicantName(),
-                        app.getApplicationNumber());
+                        app.getApplicationNumber(),
+                        "Your mining lease has been recorded in the system as approved.");
             }
             // =====================================================
             // 9. FINAL SAVE (ONLY ONCE)

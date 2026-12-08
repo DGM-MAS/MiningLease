@@ -378,7 +378,7 @@ public class NotificationClient {
                                               String applicationNumber, String newStatus, String remarks) {
         String subject = "Application Status Update - " + applicationNumber;
         String body = String.format("""
-                Your Mining lease application status has been updated.
+                Your application status has been updated.
 
                 Application Number: %s
                 New Status: %s
@@ -386,7 +386,7 @@ public class NotificationClient {
 
                 You can log in to the system to view more details.
                 """,  applicationNumber, newStatus,
-                remarks != null ? "Remarks: " + remarks : "");
+                remarks != null && !remarks.isBlank() ? "Remarks: " + remarks : "");
 
         EmailRequest request = new EmailRequest();
         request.setTo(email);
@@ -498,20 +498,29 @@ public class NotificationClient {
     @Async
     public void sendApprovalNotification(String email, String applicantName,
                                           String applicationNumber) {
-        String subject = "Congratulations! Mining Lease Application Approved - " + applicationNumber;
-        String body = String.format("""
-                Your FMFS is approved by the department, please submit IEE/EIA to DECC for the issuance of EC.
-                After getting the EC Please upload the EC in the system.
+        sendApprovalNotification(email, applicantName, applicationNumber, null);
+    }
 
+    /**
+     * Generic, service-neutral approval email. {@code details} is an optional line
+     * describing what was approved (e.g. "Your temporary closure application has
+     * been approved."); omitted when null or blank.
+     */
+    @Async
+    public void sendApprovalNotification(String email, String applicantName,
+                                          String applicationNumber, String details) {
+        String subject = "Application Approved - " + applicationNumber;
+        String body = String.format("""
+                Congratulations! Your application has been approved by the department.
+                %s
                 Application Number: %s
 
-                Please log in to the system to:
-                1. View your approved lease details
-                2. Complete any pending payments
-                3. Download your lease certificate
+                Please log in to the system to view the details of your application.
 
                 Thank you for using our services.
-                """, applicationNumber);
+                """,
+                details != null && !details.isBlank() ? details + "\n" : "",
+                applicationNumber);
 
         EmailRequest request = new EmailRequest();
         request.setTo(email);
@@ -527,7 +536,7 @@ public class NotificationClient {
             );
         }catch (Exception ex) {
             log.error(
-                    "Failed to send  Mining Lease Application Approved notification to {} for application {}",
+                    "Failed to send Application Approved notification to {} for application {}",
                     email,
                     applicationNumber,
                     ex
@@ -741,15 +750,15 @@ public class NotificationClient {
     @Async
     public void sendRejectionNotification(String email, String applicantName,
                                            String applicationNumber, String reason) {
-        String subject = "Mining Lease Application Update - " + applicationNumber;
+        String subject = "Application Update - " + applicationNumber;
         String body = String.format("""
-                We regret to inform you that your mining lease application has been be rejected.
+                We regret to inform you that your application has been rejected.
 
                 Application Number: %s
                 Reason: %s
 
                 If you have any questions, please contact our support team.
-                """, applicationNumber, reason);
+                """, applicationNumber, reason != null && !reason.isBlank() ? reason : "Not specified");
 
         EmailRequest request = new EmailRequest();
         request.setTo(email);
@@ -766,7 +775,7 @@ public class NotificationClient {
 
         }catch (Exception ex) {
             log.error(
-                    "Failed to send Mining Lease Rejection notification to {} for application {}",
+                    "Failed to send Application Rejection notification to {} for application {}",
                     email,
                     applicationNumber,
                     ex
@@ -886,6 +895,40 @@ public class NotificationClient {
                     applicationNumber,
                     ex
             );
+        }
+    }
+
+    /**
+     * Service-neutral "action required" email to an officer, e.g. when a promoter has
+     * submitted a rectification the officer has to review. Skipped when the email
+     * address is missing.
+     */
+    @Async
+    public void sendStaffActionRequiredNotification(String email, String officerName,
+                                                    String applicationNumber, String title, String message) {
+        if (email == null || email.isBlank()) {
+            log.warn("Skipping staff notification '{}' for application {}: no email address", title, applicationNumber);
+            return;
+        }
+        String subject = title + " - " + applicationNumber;
+        String body = String.format("""
+                %s
+
+                Application Number: %s
+
+                Please log in to the system to review and take action.
+                """, message, applicationNumber);
+
+        EmailRequest request = new EmailRequest();
+        request.setTo(email);
+        request.setSubject(subject);
+        request.setBody(body);
+        request.setRecipientName(officerName);
+
+        try {
+            restTemplate.postForObject(notificationEmailBuilderUrl, request, String.class);
+        } catch (Exception ex) {
+            log.error("Failed to send staff notification '{}' to {} for application {}", title, email, applicationNumber, ex);
         }
     }
 
@@ -1123,17 +1166,19 @@ public class NotificationClient {
     @Async
     public void sendImmediateSuspensionRevisionRequestPromoterNotification(String email, String applicantName,
                                                            String applicationNumber, String stage, String remarks) {
-        String subject = "Rectification from promoter - " + applicationNumber;
+        // Sent to the promoter when an officer asks them to rectify the issues behind
+        // an immediate suspension.
+        String subject = "Immediate Suspension - Rectification Required - " + applicationNumber;
         String body = String.format("""
-                Additional information from promoter has been provided. Please login to review the application.
+                The department has requested rectification for your immediate suspension application.
 
                 Application Number: %s
                 Review Stage: %s
                 Remarks: %s
 
-                Please log in to the system to provide the requested information and resubmit your additional information.
+                Please log in to the system, rectify the issues mentioned above and submit your rectification.
 
-                """, applicationNumber, stage, remarks != null ? remarks : "N/A");
+                """, applicationNumber, stage, remarks != null && !remarks.isBlank() ? remarks : "N/A");
 
         EmailRequest request = new EmailRequest();
         request.setTo(email);

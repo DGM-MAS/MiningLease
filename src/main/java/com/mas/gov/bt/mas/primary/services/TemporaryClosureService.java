@@ -696,7 +696,8 @@ public class TemporaryClosureService {
                         notificationClient.sendApprovalNotification(
                                 app.getApplicantEmail(),
                                 app.getApplicantName(),
-                                app.getApplicationId()
+                                app.getApplicationId(),
+                                "Your temporary closure application has been approved."
                         );
                     }
 
@@ -1006,11 +1007,19 @@ public class TemporaryClosureService {
                 app.setMiReviewedAt(now);
                 app.setApprovedAt(now);
 
-                List<TaskManagement> taskManagement = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(app.getApplicationId(), "MI ASSIGNED", "MI", SERVICE_CODE);
+                // Route back to the RC handling this closure: the RC task created at
+                // submission (after any RC reassignment), else the RC who assigned the MI.
+                // (Previously this read the assignee of the MI task, i.e. the MI themself.)
                 Long RCUserId = null;
-                if (taskManagement != null) {
-                    TaskManagement taskManagement1 = taskManagement.getFirst();
-                    RCUserId = taskManagement1.getAssignedToUserId();
+                List<TaskManagement> rcTasks = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(app.getApplicationId(), "SUBMITTED", "RC", SERVICE_CODE);
+                if (rcTasks != null && !rcTasks.isEmpty()) {
+                    RCUserId = rcTasks.getFirst().getAssignedToUserId();
+                }
+                if (RCUserId == null) {
+                    List<TaskManagement> miTasks = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(app.getApplicationId(), "MI ASSIGNED", "MI", SERVICE_CODE);
+                    if (miTasks != null && !miTasks.isEmpty()) {
+                        RCUserId = miTasks.getFirst().getAssignedByUserId();
+                    }
                 }
 
                 if (master != null) {
@@ -1025,6 +1034,18 @@ public class TemporaryClosureService {
                     String message = "MI has reviewed temporary closure application " + app.getApplicationId()
                             + ". Please proceed with your review.";
                     notificationClient.sendUserNotification(title, message, RCUserId, MENU_ID_RC, "STAFF", true, app.getApplicationId());
+
+                    UserWorkloadProjection rc = temporaryClosureRepository.findUserDetailsMI(RCUserId);
+                    if (rc != null) {
+                        notificationClient.sendStaffActionRequiredNotification(
+                                rc.getEmail(), rc.getUsername(), app.getApplicationId(), title,
+                                "The Mining Inspector has reviewed this temporary closure application. Please proceed with your review."
+                                        + (request.getRemarks() != null && !request.getRemarks().isBlank()
+                                                ? " MI remarks: " + request.getRemarks()
+                                                : ""));
+                    }
+                } else {
+                    log.warn("No RC found to route MI-reviewed temporary closure {} to", app.getApplicationId());
                 }
             } else {
                 throw new IllegalArgumentException("Application status not recognized");
@@ -1084,29 +1105,51 @@ public class TemporaryClosureService {
         new TaskManagement();
         TaskManagement taskManagement1;
         Long MIUserId = null;
-        if (taskManagement != null) {
+        if (taskManagement != null && !taskManagement.isEmpty()) {
             taskManagement1 = taskManagement.getFirst();
             MIUserId = taskManagement1.getAssignedToUserId();
 
             createTask(applicationMaster,temporaryClosureEntity, "RESUBMITTED", userId, MIUserId);
         }
-        UserWorkloadProjection assignedMIDetails = temporaryClosureRepository.findUserDetailsMI(MIUserId);
-        if(assignedMIDetails.getUserId() != null) {
-            String title = "Mining lease application has been assigned for MLA review.";
-            String message = "Mining lease application has been  assigned for MLA review.";
+        UserWorkloadProjection assignedMIDetails = MIUserId != null ? temporaryClosureRepository.findUserDetailsMI(MIUserId) : null;
+        if (assignedMIDetails != null && assignedMIDetails.getUserId() != null) {
+            String title = "Temporary closure application resubmitted.";
+            String message = "The applicant has resubmitted temporary closure application " + temporaryClosureEntity.getApplicationId() + ". Please review.";
             String serviceId = MENU_ID_MI;
             notificationClient.sendUserNotification(title, message, assignedMIDetails.getUserId(), serviceId, "STAFF", true, temporaryClosureEntity.getApplicationId());
+            notificationClient.sendStaffActionRequiredNotification(
+                    assignedMIDetails.getEmail(), assignedMIDetails.getUsername(),
+                    temporaryClosureEntity.getApplicationId(), title,
+                    "The applicant has resubmitted this temporary closure application after rectification. Please review.");
+        } else {
+            log.warn("No active MI found for resubmitted temporary closure {}", temporaryClosureEntity.getApplicationId());
         }
 
         return  TemporaryClosureMapper.toResponse(temporaryClosureRepository.save(temporaryClosureEntity));
 
     }
 
+    /**
+     * Looks up the new assignee of a reassignment and fails fast, before any task
+     * is changed or any email is sent, when the user is unknown or inactive.
+     */
+    private UserWorkloadProjection requireActiveAssignee(Long newAssigneeUserId) {
+        UserWorkloadProjection userDetails = newAssigneeUserId != null
+                ? miningLeaseApplicationRepository.findUserDetails(newAssigneeUserId)
+                : null;
+        if (userDetails == null || userDetails.getUserId() == null) {
+            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                    "The selected assignee was not found or is not active.");
+        }
+        return userDetails;
+    }
+
     @Transactional
     public void reassignTaskRC(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"SUBMITTED","RC", SERVICE_CODE);
 
-        if (task == null) {
+        if (task == null || task.isEmpty()) {
             throw new CustomRuntimeException("No tasks found");
         }
 
@@ -1121,7 +1164,6 @@ public class TemporaryClosureService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),
@@ -1166,9 +1208,10 @@ public class TemporaryClosureService {
 
     @Transactional
     public void reassignTaskMI(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"MI ASSIGNED","MI", SERVICE_CODE);
 
-        if (task == null) {
+        if (task == null || task.isEmpty()) {
             throw new CustomRuntimeException("No tasks found");
         }
 
@@ -1183,7 +1226,6 @@ public class TemporaryClosureService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),

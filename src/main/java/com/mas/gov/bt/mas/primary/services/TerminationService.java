@@ -566,6 +566,15 @@ public class TerminationService {
 
     @Transactional
     public void reassignTaskCMS(@Valid ReassignTaskRequest request, Long userId) {
+        // Validate the new assignee before any task is changed or email is sent.
+        UserWorkloadProjection userDetails = request.getNewAssigneeUserId() != null
+                ? miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId())
+                : null;
+        if (userDetails == null || userDetails.getUserId() == null) {
+            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                    "The selected assignee was not found or is not active.");
+        }
+
         List<String> assignedRoles = new ArrayList<>();
 
         assignedRoles.add("CMS HEAD");
@@ -581,21 +590,23 @@ public class TerminationService {
                 SERVICE_CODE
         );
 
-        TaskManagement taskManagement = new TaskManagement();
-
-        if (task != null) {
-            taskManagement = task.getFirst();
+        if (task == null || task.isEmpty()) {
+            throw new BusinessException("No Task Found");
         }
 
-        taskManagement.setAssignedToUserId(request.getNewAssigneeUserId());
-        taskManagement.setAssignedByUserId(userId);
-        taskManagement.setAssignedAt(LocalDateTime.now());
-        taskManagement.setReassignmentCount(taskManagement.getReassignmentCount() + 1);
-        taskManagement.setActionRemarks(request.getRemarks());
+        // One CMS HEAD task exists per lease in the termination: move all of them,
+        // otherwise the old CMS Head keeps the other leases in their inbox.
+        for (TaskManagement t : task) {
+            t.setAssignedToUserId(request.getNewAssigneeUserId());
+            t.setAssignedByUserId(userId);
+            t.setAssignedAt(LocalDateTime.now());
+            t.setReassignmentCount(t.getReassignmentCount() + 1);
+            t.setActionRemarks(request.getRemarks());
+        }
+        taskManagementRepository.saveAll(task);
 
-        taskManagementRepository.save(taskManagement);
+        TaskManagement taskManagement = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotificationTermination(
                 userDetails.getEmail(),
                 userDetails.getUsername(),
@@ -641,6 +652,12 @@ public class TerminationService {
                         applicationMasterRepository.save(master);
                     }
 
+                    assert master != null;
+                    createTask( master, app, "DIRECTOR CMS APPROVED", userId, app.getCreatedBy());
+
+                    updateLeaseApplicationStatus(app.getApplicationNumber(), "TERMINATED", "TERMINATED", "TERMINATED", "TERMINATED");
+
+                    // Notify only once the lease update has succeeded (it can throw and roll back).
                     if (app.getApplicantEmail() != null) {
                         notificationClient.sendTerminationNotification(
                                 app.getApplicantEmail(),
@@ -654,10 +671,6 @@ public class TerminationService {
                                 + " has been approved. The lease has been terminated.";
                         notificationClient.sendUserNotification(title, message, app.getPromoterUserId(), MENU_ID_APPLICANT, "CITIZEN", false, app.getTerminationId());
                     }
-                    assert master != null;
-                    createTask( master, app, "DIRECTOR CMS APPROVED", userId, app.getCreatedBy());
-
-                    updateLeaseApplicationStatus(app.getApplicationNumber(), "TERMINATED", "TERMINATED", "TERMINATED", "TERMINATED");
                 }
                 case "Rectification" -> {
                     LocalDateTime now = LocalDateTime.now();
@@ -709,6 +722,12 @@ public class TerminationService {
                         applicationMasterRepository.save(master);
                     }
 
+                    assert master != null;
+                    createTask( master, app, "TERMINATION CANCELED", userId, app.getCreatedBy());
+
+                    updateLeaseApplicationStatus(app.getApplicationNumber(), "MINING LEASE APPROVED", "QUARRY LEASE APPROVED", "PERMIT_ISSUED", "APPROVED");
+
+                    // Notify only once the lease update has succeeded (it can throw and roll back).
                     if (app.getApplicantEmail() != null) {
                         notificationClient.sendTerminationCancellationNotification(
                                 app.getApplicantEmail(),
@@ -722,10 +741,6 @@ public class TerminationService {
                                 + " has been cancelled; your lease remains active.";
                         notificationClient.sendUserNotification(title, message, app.getPromoterUserId(), MENU_ID_APPLICANT, "CITIZEN", false, app.getTerminationId());
                     }
-                    assert master != null;
-                    createTask( master, app, "TERMINATION CANCELED", userId, app.getCreatedBy());
-
-                    updateLeaseApplicationStatus(app.getApplicationNumber(), "MINING LEASE APPROVED", "QUARRY LEASE APPROVED", "PERMIT_ISSUED", "APPROVED");
                 }
                 default -> throw new IllegalArgumentException("Application status not recognized");
             }
@@ -777,12 +792,17 @@ public class TerminationService {
         TerminationApplicationEntity app = findApplicationById(request.getId());
         ApplicationMaster master = app.getApplicationMaster();
 
-        TaskManagement taskManagement = taskManagementRepository.findByApplicationNumberAndAssignedToRoleAndTaskStatusAndServiceCode(
+        // A termination covering several leases has one CMS HEAD task per lease, so read
+        // the list (the single-result query fails with more than one row).
+        List<TaskManagement> cmsTasks = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleInAndServiceCode(
                 app.getTerminationId(),
-                "CMS HEAD",
                 "SUBMITTED",
+                List.of("CMS HEAD"),
                 SERVICE_CODE
         );
+        Long cmsHeadUserId = (cmsTasks != null && !cmsTasks.isEmpty())
+                ? cmsTasks.getFirst().getAssignedToUserId()
+                : null;
         if (request.getStatus() != null) {
 
             if (request.getStatus().equals("Rectification")) {
@@ -795,24 +815,36 @@ public class TerminationService {
                     applicationMasterRepository.save(master);
                 }
 
+                // Acknowledge to the promoter; the CMS Head (who has to review) is emailed below.
                 if (app.getApplicantEmail() != null) {
-                    notificationClient.sendTerminationRevisionRequestNotification(
+                    notificationClient.sendStatusUpdateNotification(
                             app.getApplicantEmail(),
                             app.getApplicantName(),
                             app.getTerminationId(),
                             app.getCurrentStatus(),
-                            app.getRemarksCMSHead()
-                    );
+                            "Your rectification has been submitted and is under review by the department.");
                 }
-                if (taskManagement.getAssignedToUserId() != null) {
+                if (cmsHeadUserId != null) {
                     String title = "Termination Rectification Submitted";
                     String message = "Promoter has resubmitted rectification for termination application "
                             + app.getTerminationId() + ". Please review.";
-                    notificationClient.sendUserNotification(title, message, taskManagement.getAssignedToUserId(), MENU_ID_CMS_HEAD, "STAFF", true, app.getTerminationId());
+                    notificationClient.sendUserNotification(title, message, cmsHeadUserId, MENU_ID_CMS_HEAD, "STAFF", true, app.getTerminationId());
+
+                    UserWorkloadProjection cmsHead = miningLeaseApplicationRepository.findUserDetails(cmsHeadUserId);
+                    if (cmsHead != null) {
+                        notificationClient.sendStaffActionRequiredNotification(
+                                cmsHead.getEmail(), cmsHead.getUsername(), app.getTerminationId(), title,
+                                "The promoter has submitted a rectification for this termination application."
+                                        + (request.getRemarks() != null && !request.getRemarks().isBlank()
+                                                ? " Promoter remarks: " + request.getRemarks()
+                                                : ""));
+                    }
+                } else {
+                    log.warn("No CMS Head task found for termination {}; rectification not routed", app.getTerminationId());
                 }
 
                 assert master != null;
-                createTask(master, app, "CMS HEAD", userId, taskManagement.getAssignedToUserId());
+                createTask(master, app, "CMS HEAD", userId, cmsHeadUserId);
             } else {
                 throw new IllegalArgumentException("Application status not recognized");
             }
