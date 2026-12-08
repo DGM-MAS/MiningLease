@@ -651,6 +651,20 @@ public class ImmediateSuspensionService {
                     String message = "Promoter has resubmitted rectification for suspension application "
                             + app.getApplicationNumber() + ". Please review.";
                     notificationClient.sendUserNotification(title, message, app.getCreatedBy(), MENU_ID_MI, "STAFF", true, app.getApplicationNumber());
+
+                    // Email the officer who filed the suspension, who has to review it.
+                    UserWorkloadProjection officer = immediateSuspensionApplicationRepository.findUserDetailsMI(app.getCreatedBy());
+                    if (officer != null) {
+                        notificationClient.sendStaffActionRequiredNotification(
+                                officer.getEmail(),
+                                officer.getUsername(),
+                                app.getApplicationNumber(),
+                                title,
+                                "The promoter has submitted a rectification for this immediate suspension."
+                                        + (request.getRemarks() != null && !request.getRemarks().isBlank()
+                                                ? " Promoter remarks: " + request.getRemarks()
+                                                : ""));
+                    }
                 }
 
                 assert master != null;

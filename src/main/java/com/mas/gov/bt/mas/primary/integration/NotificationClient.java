@@ -899,6 +899,40 @@ public class NotificationClient {
     }
 
     /**
+     * Service-neutral "action required" email to an officer, e.g. when a promoter has
+     * submitted a rectification the officer has to review. Skipped when the email
+     * address is missing.
+     */
+    @Async
+    public void sendStaffActionRequiredNotification(String email, String officerName,
+                                                    String applicationNumber, String title, String message) {
+        if (email == null || email.isBlank()) {
+            log.warn("Skipping staff notification '{}' for application {}: no email address", title, applicationNumber);
+            return;
+        }
+        String subject = title + " - " + applicationNumber;
+        String body = String.format("""
+                %s
+
+                Application Number: %s
+
+                Please log in to the system to review and take action.
+                """, message, applicationNumber);
+
+        EmailRequest request = new EmailRequest();
+        request.setTo(email);
+        request.setSubject(subject);
+        request.setBody(body);
+        request.setRecipientName(officerName);
+
+        try {
+            restTemplate.postForObject(notificationEmailBuilderUrl, request, String.class);
+        } catch (Exception ex) {
+            log.error("Failed to send staff notification '{}' to {} for application {}", title, email, applicationNumber, ex);
+        }
+    }
+
+    /**
      * Send assignment notification to officer.
      */
     @Async
