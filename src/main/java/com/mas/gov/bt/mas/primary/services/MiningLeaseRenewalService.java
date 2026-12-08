@@ -535,7 +535,7 @@ public class MiningLeaseRenewalService {
 
                                 List<TaskManagement> taskManagement = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(app.getApplicationNumber(),"FMFS SUBMITTED","MINE ENGINEER", SERVICE_CODE);
                                 Long mineEngineerId = null;
-                                if (taskManagement != null) {
+                                if (taskManagement != null && !taskManagement.isEmpty()) {
                                     TaskManagement taskManagement1 = taskManagement.getFirst();
                                     mineEngineerId = taskManagement1.getAssignedToUserId();
                                 }
@@ -1435,16 +1435,10 @@ public class MiningLeaseRenewalService {
 
                     createTask(applicationMaster, miningLeaseRenewalApplication, "MINE ENGINEER", userId, taskManagement.getAssignedToUserId());
                     UserWorkloadProjection userWorkloadProjection = miningLeaseRenewalApplicationRepository.findUserDetailsME(taskManagement.getAssignedToUserId());
-                    if (userWorkloadProjection.getEmail() != null) {
-                        notificationClient.sendStatusUpdateNotification(
-                                miningLeaseRenewalApplication.getApplicantEmail(),
-                                miningLeaseRenewalApplication.getApplicantCid(),
-                                miningLeaseRenewalApplication.getApplicationNumber(),
-                                "FMFS SUBMITTED",
-                                "FMFS for application " + miningLeaseRenewalApplication.getApplicationNumber() + " has been submitted by the client.");
-                    }
 
-                    if (userWorkloadProjection.getUserId() != null) {
+                    notifyApplicantAndMineEngineerOfSubmission(miningLeaseRenewalApplication, userWorkloadProjection, "FMFS");
+
+                    if (userWorkloadProjection != null && userWorkloadProjection.getUserId() != null) {
                         String title = "Mining lease application has been assigned for FMFS review.";
                         String message = "Mining lease application has been  assigned for FMFS review.";
                         String serviceId = MENU_ID_MINE_ENGINEER;
@@ -1457,6 +1451,34 @@ public class MiningLeaseRenewalService {
             }
         }
         return mapper.toRenewalResponse(miningLeaseRenewalApplication);
+    }
+
+    /**
+     * After an FMFS / EC submission: acknowledge to the applicant and email the
+     * Mine Engineer who has to review it. {@code document} is "FMFS" or "EC".
+     */
+    private void notifyApplicantAndMineEngineerOfSubmission(MiningLeaseRenewalApplication app,
+                                                            UserWorkloadProjection mineEngineer,
+                                                            String document) {
+        if (app.getApplicantEmail() != null && !app.getApplicantEmail().isBlank()) {
+            notificationClient.sendStatusUpdateNotification(
+                    app.getApplicantEmail(),
+                    app.getApplicantName(),
+                    app.getApplicationNumber(),
+                    document + " SUBMITTED",
+                    "Your " + document + " for renewal application " + app.getApplicationNumber()
+                            + " has been submitted and assigned for review.");
+        }
+
+        if (mineEngineer != null && mineEngineer.getEmail() != null && !mineEngineer.getEmail().isBlank()) {
+            notificationClient.sendAssignmentNotification(
+                    mineEngineer.getEmail(),
+                    mineEngineer.getUsername(),
+                    app.getApplicationNumber(),
+                    "Renewal " + document + " Review");
+        } else {
+            log.warn("No active Mine Engineer email for {} review of renewal application {}", document, app.getApplicationNumber());
+        }
     }
 
     @Transactional
@@ -1497,18 +1519,11 @@ public class MiningLeaseRenewalService {
 
                     UserWorkloadProjection userWorkloadProjection = miningLeaseRenewalApplicationRepository.findUserDetailsME(taskManagement.getAssignedToUserId());
 
-                    if (userWorkloadProjection.getEmail() != null) {
-                        notificationClient.sendStatusUpdateNotification(
-                                miningLeaseRenewalApplication.getApplicantEmail(),
-                                miningLeaseRenewalApplication.getApplicantCid(),
-                                miningLeaseRenewalApplication.getApplicationNumber(),
-                                "FMFS SUBMITTED",
-                                "FMFS for application " + miningLeaseRenewalApplication.getApplicationNumber() + " has been submitted by the client.");
-                    }
+                    notifyApplicantAndMineEngineerOfSubmission(miningLeaseRenewalApplication, userWorkloadProjection, "EC");
 
-                    if (userWorkloadProjection.getUserId() != null) {
-                        String title = "Mining lease application has been assigned for FMFS review.";
-                        String message = "Mining lease application has been  assigned for FMFS review.";
+                    if (userWorkloadProjection != null && userWorkloadProjection.getUserId() != null) {
+                        String title = "Mining lease application has been assigned for EC review.";
+                        String message = "Mining lease application has been  assigned for EC review.";
                         String serviceId = MENU_ID_MINE_ENGINEER;
                         notificationClient.sendUserNotification(title, message, userWorkloadProjection.getUserId(), serviceId, "STAFF", true, miningLeaseRenewalApplication.getApplicationNumber());
                     }
@@ -1531,7 +1546,8 @@ public class MiningLeaseRenewalService {
         TaskManagement task = taskManagementRepository.findByApplicationNumberAndAssignedToRoleAndTaskStatusAndServiceCode
                 (app.getApplicationNumber(),"DIRECTOR", "RENEWAL APPLICATION", SERVICE_CODE);
 
-        Long directorId = task.getAssignedToUserId();
+        // Null when the Director assignment at renewal submission was escalated (no task created).
+        Long directorId = task != null ? task.getAssignedToUserId() : null;
 
         app.setLatestRemarkFocal(request.getRemarks());
 
@@ -1550,7 +1566,9 @@ public class MiningLeaseRenewalService {
                     assert master != null;
                     createTask(master, app, "DIRECTOR", userId, directorId);
 
-                    UserWorkloadProjection fetchDirectorDetails  = miningLeaseApplicationRepository.findUserDetails(directorId);
+                    UserWorkloadProjection fetchDirectorDetails  = directorId != null
+                            ? miningLeaseApplicationRepository.findUserDetails(directorId)
+                            : null;
 
                     if (app.getApplicantEmail() != null) {
                         notificationClient.sendStatusUpdateNotification(
@@ -1561,7 +1579,7 @@ public class MiningLeaseRenewalService {
                                 request.getRemarks());
                     }
 
-                    if (fetchDirectorDetails.getEmail() != null) {
+                    if (fetchDirectorDetails != null && fetchDirectorDetails.getEmail() != null && !fetchDirectorDetails.getEmail().isBlank()) {
                         notificationClient.sendAssignmentNotification(
                                 fetchDirectorDetails.getEmail(),
                                 fetchDirectorDetails.getUsername(),
@@ -2258,8 +2276,25 @@ public class MiningLeaseRenewalService {
         return mapper.toRenewalResponse(application);
     }
 
+
+    /**
+     * Looks up the new assignee of a reassignment and fails fast, before any task
+     * is changed or any email is sent, when the user is unknown or inactive.
+     */
+    private UserWorkloadProjection requireActiveAssignee(Long newAssigneeUserId) {
+        UserWorkloadProjection userDetails = newAssigneeUserId != null
+                ? miningLeaseApplicationRepository.findUserDetails(newAssigneeUserId)
+                : null;
+        if (userDetails == null || userDetails.getUserId() == null) {
+            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                    "The selected assignee was not found or is not active.");
+        }
+        return userDetails;
+    }
+
     @Transactional
     public void reassignTaskGeologist(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         List<String> assignedRoles = new ArrayList<>();
         assignedRoles.add("GEOLOGIST");
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleInAndServiceCode(request.getApplicationNumber(),"ASSIGNED",assignedRoles, SERVICE_CODE );
@@ -2280,7 +2315,6 @@ public class MiningLeaseRenewalService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),
@@ -2303,6 +2337,7 @@ public class MiningLeaseRenewalService {
 
     @Transactional
     public void reassignTaskME(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         log.info("Reassigning task by mining engineer: {} by user: {}", request.getApplicationNumber(), userId);
         List<TaskManagement> tasks = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"ASSIGNED","MINE ENGINEER", SERVICE_CODE);
 
@@ -2322,7 +2357,6 @@ public class MiningLeaseRenewalService {
 
         TaskManagement firstTask = tasks.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),
@@ -2345,6 +2379,7 @@ public class MiningLeaseRenewalService {
 
     @Transactional
     public void reassignTaskMineChief(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         log.info("Mine chief reassigning task: {} by user: {}", request.getApplicationNumber(), userId);
 
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"MINING_CHIEF_REVIEW","MINING_CHIEF_REVIEW", SERVICE_CODE);
@@ -2366,7 +2401,6 @@ public class MiningLeaseRenewalService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),

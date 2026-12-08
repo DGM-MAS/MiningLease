@@ -341,11 +341,14 @@ public class MiningLeaseService {
                 UserWorkloadProjection directorDetails = miningLeaseApplicationRepository.findUserDetails(directorId);
 
                 if (directorDetails != null) {
-                    if (directorDetails.getEmail() != null) {
-                        notificationClient.sendMiningLeasePFSSubmittedNotification(
-                                application.getApplicantEmail(),
-                                application.getApplicantName(),
-                                application.getApplicationNumber());
+                    // Email the Director about the new task (the applicant gets the
+                    // "application submitted" email below).
+                    if (directorDetails.getEmail() != null && !directorDetails.getEmail().isBlank()) {
+                        notificationClient.sendAssignmentNotification(
+                                directorDetails.getEmail(),
+                                directorDetails.getUsername(),
+                                application.getApplicationNumber(),
+                                "PFS Submitted - Assign MPCD and Geologist");
                     }
                     if (directorDetails.getUserId() != null){
                         notificationClient.sendUserNotification(
@@ -1076,8 +1079,25 @@ public class MiningLeaseService {
         );
     }
 
+
+    /**
+     * Looks up the new assignee of a reassignment and fails fast, before any task
+     * is changed or any email is sent, when the user is unknown or inactive.
+     */
+    private UserWorkloadProjection requireActiveAssignee(Long newAssigneeUserId) {
+        UserWorkloadProjection userDetails = newAssigneeUserId != null
+                ? miningLeaseApplicationRepository.findUserDetails(newAssigneeUserId)
+                : null;
+        if (userDetails == null || userDetails.getUserId() == null) {
+            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                    "The selected assignee was not found or is not active.");
+        }
+        return userDetails;
+    }
+
     @Transactional
     public void reassignTaskGeologist(ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
 
         Optional<MiningLeaseApplication> miningLeaseApplication = miningLeaseApplicationRepository.findByApplicationNumber(request.getApplicationNumber());
 
@@ -1096,7 +1116,7 @@ public class MiningLeaseService {
         assignedRoles.add("GEOLOGIST");
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleIn(request.getApplicationNumber(),"ASSIGNED",assignedRoles);
 
-        if (task == null) {
+        if (task == null || task.isEmpty()) {
             throw new BusinessException("No Task Found");
         }
         for(TaskManagement taskManagement : task) {
@@ -1113,7 +1133,6 @@ public class MiningLeaseService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(),
                 userDetails.getUsername(),
@@ -1135,8 +1154,9 @@ public class MiningLeaseService {
 
     @Transactional
     public void reassignTaskMPCD(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"MPCD ASSIGNED","MPCD_FOCAL", SERVICE_CODE);
-        if (task == null) {
+        if (task == null || task.isEmpty()) {
            throw new BusinessException("No Task Found");
         }
 
@@ -1152,7 +1172,6 @@ public class MiningLeaseService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),
@@ -1173,6 +1192,7 @@ public class MiningLeaseService {
 
     @Transactional
     public void reassignTaskME(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         log.info("Reassigning task by mining engineer: {} by user: {}", request.getApplicationNumber(), userId);
         List<TaskManagement> tasks = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"FMFS SUBMITTED","MINE ENGINEER", SERVICE_CODE);
 
@@ -1194,7 +1214,6 @@ public class MiningLeaseService {
 
         TaskManagement firstTask = tasks.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
 
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(),
@@ -1217,12 +1236,13 @@ public class MiningLeaseService {
 
     @Transactional
     public void reassignTaskMineChief(@Valid ReassignTaskRequest request, Long userId) {
+        UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         log.info("Mine chief reassigning task: {} by user: {}", request.getApplicationNumber(), userId);
 
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"MINING_CHIEF_REVIEW","MINING_CHIEF_REVIEW", SERVICE_CODE);
 
 
-        if (task == null) {
+        if (task == null || task.isEmpty()) {
             throw new BusinessException("No Task Found");
         }
 
@@ -1239,7 +1259,6 @@ public class MiningLeaseService {
 
         TaskManagement firstTask = task.getFirst();
 
-        UserWorkloadProjection userDetails = miningLeaseApplicationRepository.findUserDetails(request.getNewAssigneeUserId());
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
                 firstTask.getApplicationNumber(),
@@ -1517,13 +1536,21 @@ public class MiningLeaseService {
 
                 createTask(applicationMaster,miningLeaseApplication,"MINE ENGINEER", userId, assignedMineEngineer.getUserId());
 
-                if (assignedMineEngineer.getEmail() != null) {
+                if (miningLeaseApplication.getApplicantEmail() != null && !miningLeaseApplication.getApplicantEmail().isBlank()) {
                     notificationClient.sendStatusUpdateNotification(
                             miningLeaseApplication.getApplicantEmail(),
-                            miningLeaseApplication.getApplicantCid(),
+                            miningLeaseApplication.getApplicantName(),
                             miningLeaseApplication.getApplicationNumber(),
                             "FMFS SUBMITTED",
-                            "FMFS for application " + miningLeaseApplication.getApplicationNumber() + " has been submitted by the client.");
+                            "Your FMFS for application " + miningLeaseApplication.getApplicationNumber() + " has been submitted and assigned for review.");
+                }
+
+                if (assignedMineEngineer.getEmail() != null && !assignedMineEngineer.getEmail().isBlank()) {
+                    notificationClient.sendAssignmentNotification(
+                            assignedMineEngineer.getEmail(),
+                            assignedMineEngineer.getUsername(),
+                            miningLeaseApplication.getApplicationNumber(),
+                            "FMFS Review");
                 }
 
                 if(assignedMineEngineer.getUserId() != null) {
@@ -1567,27 +1594,40 @@ public class MiningLeaseService {
 
                 List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNo(),"FMFS SUBMITTED","MINE ENGINEER", SERVICE_CODE);
 
-                TaskManagement taskManagement = new TaskManagement();
+                // The FMFS Mine Engineer reviews the EC too. When that task is missing
+                // (e.g. FMFS assignment was escalated) there is no one to route to yet.
+                Long assignedEnginnerFocalId = (task != null && !task.isEmpty())
+                        ? task.getFirst().getAssignedToUserId()
+                        : null;
 
-                if (task != null) {
-                    taskManagement = task.getFirst();
+                UserWorkloadProjection assignedMineEngineer = assignedEnginnerFocalId != null
+                        ? miningLeaseApplicationRepository.findUserDetailsME(assignedEnginnerFocalId)
+                        : null;
+
+                if (assignedMineEngineer != null) {
+                    createTask(applicationMaster, miningLeaseApplication,"MINE ENGINEER", userId, assignedMineEngineer.getUserId());
+                } else {
+                    log.warn("No active Mine Engineer found for EC review of application {}", miningLeaseApplication.getApplicationNumber());
                 }
-                Long assignedEnginnerFocalId = taskManagement.getAssignedToUserId();
 
-                UserWorkloadProjection assignedMineEngineer = miningLeaseApplicationRepository.findUserDetailsME(assignedEnginnerFocalId);
-
-                createTask(applicationMaster, miningLeaseApplication,"MINE ENGINEER", userId, assignedMineEngineer.getUserId());
-
-                if (assignedMineEngineer.getEmail() != null) {
+                if (miningLeaseApplication.getApplicantEmail() != null && !miningLeaseApplication.getApplicantEmail().isBlank()) {
                     notificationClient.sendStatusUpdateNotification(
                             miningLeaseApplication.getApplicantEmail(),
-                            miningLeaseApplication.getApplicantCid(),
+                            miningLeaseApplication.getApplicantName(),
                             miningLeaseApplication.getApplicationNumber(),
                             "EC SUBMITTED",
-                            "EC for application " + miningLeaseApplication.getApplicationNumber() + " has been submitted by the client.");
+                            "Your EC for application " + miningLeaseApplication.getApplicationNumber() + " has been submitted and assigned for review.");
                 }
 
-                if(assignedMineEngineer.getUserId() != null) {
+                if (assignedMineEngineer != null && assignedMineEngineer.getEmail() != null && !assignedMineEngineer.getEmail().isBlank()) {
+                    notificationClient.sendAssignmentNotification(
+                            assignedMineEngineer.getEmail(),
+                            assignedMineEngineer.getUsername(),
+                            miningLeaseApplication.getApplicationNumber(),
+                            "EC Review");
+                }
+
+                if(assignedMineEngineer != null && assignedMineEngineer.getUserId() != null) {
                     String title = "Mining lease application has been assigned for EC review.";
                     String message = "Mining lease application has been  assigned for EC review.";
                     String serviceId = MENU_ID_MINE_ENGINEER;
@@ -2114,7 +2154,8 @@ public class MiningLeaseService {
                                 "Mining Engineer Review",
                                 "Your application " + miningLeaseApplication.getApplicationNumber() + " has been forwarded to the Mining Engineer for review.");
                     }else {
-                        throw new BusinessException(ErrorCodes.DATA_INTEGRITY_VIOLATION, "Applicant email ID is not present.");
+                        // A missing email must not block the review: the applicant still gets the in-app notice.
+                        log.warn("Applicant email missing for application {}; status email not sent", miningLeaseApplication.getApplicationNumber());
                     }
 
                     String title = "Application status updated.";
@@ -2146,7 +2187,8 @@ public class MiningLeaseService {
                                 "GR APPROVED",
                                 "Geological Report for application " + miningLeaseApplication.getApplicationNumber() + " has been accepted. Please upload PFS to proceed further.");
                     }else {
-                        throw new BusinessException(ErrorCodes.DATA_INTEGRITY_VIOLATION, "Applicant email ID is not present.");
+                        // A missing email must not block the review: the applicant still gets the in-app notice.
+                        log.warn("Applicant email missing for application {}; status email not sent", miningLeaseApplication.getApplicationNumber());
                     }
 
                     if(miningLeaseApplication.getApplicantUserId() != null) {
@@ -2734,7 +2776,8 @@ public class MiningLeaseService {
         TaskManagement task = taskManagementRepository.findByApplicationNumberAndAssignedToRoleAndTaskStatusAndServiceCode
                 (app.getApplicationNumber(),"DIRECTOR", "GR SUBMITTED", SERVICE_CODE);
 
-        Long directorId = task.getAssignedToUserId();
+        // Null when the GR-stage Director assignment was escalated (no task created).
+        Long directorId = task != null ? task.getAssignedToUserId() : null;
 
         if (request.getStatus() != null) {
             switch (request.getStatus()) {
@@ -2754,7 +2797,9 @@ public class MiningLeaseService {
                     assert master != null;
                     createTask(master, app, "DIRECTOR", userId, directorId);
 
-                    UserWorkloadProjection fetchDirectorDetails  = miningLeaseApplicationRepository.findUserDetails(directorId);
+                    UserWorkloadProjection fetchDirectorDetails  = directorId != null
+                            ? miningLeaseApplicationRepository.findUserDetails(directorId)
+                            : null;
 
                     if (app.getApplicantEmail() != null) {
                         notificationClient.sendStatusUpdateNotification(
@@ -2772,7 +2817,7 @@ public class MiningLeaseService {
                         notificationClient.sendUserNotification(title, message, app.getCreatedBy(), serviceId, "CITIZEN", false, app.getApplicationNumber());
                     }
 
-                    if (fetchDirectorDetails.getEmail() != null) {
+                    if (fetchDirectorDetails != null && fetchDirectorDetails.getEmail() != null && !fetchDirectorDetails.getEmail().isBlank()) {
                         notificationClient.sendAssignmentNotification(
                                 fetchDirectorDetails.getEmail(),
                                 fetchDirectorDetails.getUsername(),
@@ -2827,9 +2872,11 @@ public class MiningLeaseService {
                     TaskManagement taskEngineer = taskManagementRepository.findByApplicationNumberAndAssignedToRoleAndTaskStatusAndServiceCode
                             (app.getApplicationNumber(),"MINE ENGINEER", "FMFS SUBMITTED", SERVICE_CODE);
 
-                    Long miningEngineerId = taskEngineer.getAssignedToUserId();
+                    Long miningEngineerId = taskEngineer != null ? taskEngineer.getAssignedToUserId() : null;
 
-                    UserWorkloadProjection fetchMiningEngineerDetails  = miningLeaseApplicationRepository.findUserDetails(miningEngineerId);
+                    UserWorkloadProjection fetchMiningEngineerDetails  = miningEngineerId != null
+                            ? miningLeaseApplicationRepository.findUserDetails(miningEngineerId)
+                            : null;
 
                     // Return to Mining Engineer
                     app.setCurrentStatus("ME_REVIEW");
@@ -2844,7 +2891,8 @@ public class MiningLeaseService {
                     }
 
                     assert master != null;
-                    createTask(master, app, "MINING_ENGINEER", userId, userId);
+                    // Returned to the Mine Engineer who reviewed the FMFS (was assigned to the Chief).
+                    createTask(master, app, "MINING_ENGINEER", userId, miningEngineerId);
 
                     if (app.getApplicantEmail() != null) {
                         notificationClient.sendStatusUpdateNotification(
@@ -2862,20 +2910,21 @@ public class MiningLeaseService {
                         notificationClient.sendUserNotification(title, message, app.getCreatedBy(), serviceId, "CITIZEN", false, app.getApplicationNumber());
                     }
 
-                    if ( fetchMiningEngineerDetails.getUserId() != null) {
-                        notificationClient.sendStatusUpdateNotification(
-                                app.getApplicantEmail(),
-                                app.getApplicantName(),
+                    if (fetchMiningEngineerDetails != null && fetchMiningEngineerDetails.getEmail() != null && !fetchMiningEngineerDetails.getEmail().isBlank()) {
+                        notificationClient.sendAssignmentNotification(
+                                fetchMiningEngineerDetails.getEmail(),
+                                fetchMiningEngineerDetails.getUsername(),
                                 app.getApplicationNumber(),
-                                "Mining Engineer Review",
-                                "Your application has been returned to the Mining Engineer for review.");
+                                "Returned by Mining Chief - FMFS Review");
                     }
 
-                    if (fetchMiningEngineerDetails.getUserId() != null) {
+                    if (fetchMiningEngineerDetails != null && fetchMiningEngineerDetails.getUserId() != null) {
                         String title = "Mining lease application has been returned to mining engineer for review.";
-                        String message = "Mining lease application has been returned to mining engineer for review by the mining chief. " + app.getApplicationNumber() + "Please review the application.";
-                        String serviceId = MENU_ID_PROMOTER;
-                        notificationClient.sendUserNotification(title, message, app.getCreatedBy(), serviceId, "STAFF", true, app.getApplicationNumber());
+                        String message = "Mining lease application " + app.getApplicationNumber() + " has been returned to you for review by the mining chief."
+                                + (request.getRemarks() != null && !request.getRemarks().isBlank() ? " Remarks: " + request.getRemarks() : "");
+                        notificationClient.sendUserNotification(title, message, fetchMiningEngineerDetails.getUserId(), MENU_ID_MINE_ENGINEER, "STAFF", true, app.getApplicationNumber());
+                    } else {
+                        log.warn("No active Mine Engineer found to return application {} to", app.getApplicationNumber());
                     }
 
                 }
