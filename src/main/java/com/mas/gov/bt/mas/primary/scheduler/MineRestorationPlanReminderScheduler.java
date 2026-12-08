@@ -101,7 +101,8 @@ public class MineRestorationPlanReminderScheduler {
                 boolean sent = sendReminder(
                         "mining lease",
                         lease.getApplicationNumber(),
-                        lease.getApplicantUserId() != null ? lease.getApplicantUserId() : lease.getCreatedBy(),
+                        // No createdBy fallback: for staff manual entries createdBy is the officer.
+                        lease.getApplicantUserId(),
                         lease.getApplicantName(),
                         lease.getApplicantEmail(),
                         lease.getLeaseEndDate()
@@ -128,7 +129,8 @@ public class MineRestorationPlanReminderScheduler {
                 boolean sent = sendReminder(
                         "quarry lease",
                         lease.getApplicationNumber(),
-                        lease.getApplicantUserId() != null ? lease.getApplicantUserId() : lease.getCreatedBy(),
+                        // No createdBy fallback: for staff manual entries createdBy is the officer.
+                        lease.getApplicantUserId(),
                         lease.getApplicantName(),
                         lease.getApplicantEmail(),
                         lease.getLeaseEndDate()

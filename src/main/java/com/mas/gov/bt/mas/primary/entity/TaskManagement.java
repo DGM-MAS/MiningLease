@@ -61,6 +61,11 @@ public class TaskManagement {
     @Column(name = "deadline_date")
     private LocalDateTime deadlineDate;
 
+    // When the "task overdue" reminder was sent (DeadlineEnforcementService), so it
+    // is sent once per task rather than every day.
+    @Column(name = "overdue_notified_at")
+    private LocalDateTime overdueNotifiedAt;
+
     // Audit fields
     @Column(name = "created_by")
     private Long createdBy;

@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
@@ -51,12 +52,32 @@ public class DeadlineEnforcementService {
     // page: mas-frontend serves it from demo/AuctionofSurfaceCollection/miningEnginner/
     // mdauctionsurfacecollectionlist, confirmed against app-routing.module.ts.
 
+    /**
+     * Task statuses that mean the workflow step is finished, so the task can no longer
+     * be overdue. Services copy the application status into taskStatus, so this lists
+     * the terminal application statuses used across the services in this repo.
+     */
+    private static final List<String> CLOSED_TASK_STATUSES = List.of(
+            "COMPLETED", "REJECTED", "CANCELLED",
+            "TERMINATED", "TERMINATION CANCELED",
+            "TEMPORARY CLOSURE APPROVED", "SUSPENSION LIFTED",
+            "MINING LEASE APPROVED", "QUARRY LEASE APPROVED", "MINING RENEWAL APPROVED",
+            "APPROVED", "EC_RENEWED", "PERMIT_ISSUED",
+            "ERB_RELEASED", "ERB_UTILIZED", "MRP_REJECTED"
+    );
+
+    /** Deadlines older than this are not reminded (avoids a burst for stale history). */
+    private static final int LOOKBACK_DAYS = 30;
+
+    private static final DateTimeFormatter DEADLINE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
+
     @Scheduled(cron = "0 0 8 * * ?")
     public void checkOverdueTasks() {
         log.info("Running daily overdue task check (MiningLease)...");
 
         LocalDateTime now = LocalDateTime.now();
-        List<TaskManagement> overdueTasks = taskRepository.findOverdueTasks(now);
+        List<TaskManagement> overdueTasks = taskRepository.findOverdueTasks(
+                now, now.minusDays(LOOKBACK_DAYS), CLOSED_TASK_STATUSES);
 
         if (overdueTasks.isEmpty()) {
             log.info("No overdue tasks found.");
@@ -78,14 +99,18 @@ public class DeadlineEnforcementService {
                 notificationClient.sendUserNotification(
                         "Task Overdue",
                         String.format("Your task for application %s (%s) is overdue. Deadline was %s.",
-                                task.getApplicationNumber(), task.getAssignedToRole(), task.getDeadlineDate()),
+                                task.getApplicationNumber(), task.getAssignedToRole(),
+                                task.getDeadlineDate().format(DEADLINE_FORMAT)),
                         task.getAssignedToUserId(),
                         serviceId,
                         recipientType,
                         true,
                         task.getApplicationNumber());
             }
+            // Remind once per task, not on every daily run.
+            task.setOverdueNotifiedAt(now);
         }
+        taskRepository.saveAll(overdueTasks);
 
         log.info("Found {} overdue tasks.", overdueTasks.size());
     }

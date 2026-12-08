@@ -27,7 +27,6 @@ import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
-import java.util.Random;
 
 @Service
 @Slf4j
@@ -584,25 +583,52 @@ public class MineRestorationService {
             restoration.setCurrentStatus(
                     STATUS_PROGRESS_REPORT_SUBMITTED);
 
+            // Progress reports are due every 6 months: move the due date to the
+            // next cycle and re-arm the reminder (MineRestorationProgressReportScheduler).
+            LocalDate currentDue = restoration.getNextProgressReportDueDate();
+            restoration.setNextProgressReportDueDate(
+                    (currentDue != null ? currentDue : LocalDate.now()).plusMonths(6));
+            restoration.setProgressReportReminderSentAt(null);
+
             restorationApplicationRepository.save(restoration);
 
-            // Auto-assign RC
-            long assignedRcUserId =
-                    new Random().nextBoolean() ? 18L : 21L;
+            // Auto-assign the RC of the restoration's region with the fewest reports
+            // awaiting verification, falling back to HQ (region 9) like the ME assignment.
+            // (Previously a random pick between hard-coded users 18 and 21.)
+            UserWorkloadProjection assignedRc = restoration.getRegionId() != null
+                    ? restorationApplicationRepository.findRCWithLeastWorkload(restoration.getRegionId())
+                    : null;
+            if (assignedRc == null) {
+                assignedRc = restorationApplicationRepository.findRCWithLeastWorkload(9L);
+            }
 
-            report.setAssignedRcUserId(assignedRcUserId);
+            if (assignedRc != null && assignedRc.getUserId() != null) {
+                report.setAssignedRcUserId(assignedRc.getUserId());
 
-            notificationClient.sendUserNotification(
-                    "Progress Report Assigned for Verification",
-                    "A progress report for application "
-                            + restoration.getApplicationNumber()
-                            + " has been assigned to you for verification.",
-                    assignedRcUserId,
-                    MENU_ID_RC,
-                    "STAFF",
-                    true,
-                    restoration.getApplicationNumber()
-            );
+                String title = "Progress Report Assigned for Verification";
+                String rcMessage = "Progress report #" + report.getProgressReportNumber()
+                        + " for Mine Restoration application " + restoration.getApplicationNumber()
+                        + " has been assigned to you for verification.";
+
+                notificationClient.sendUserNotification(
+                        title,
+                        rcMessage,
+                        assignedRc.getUserId(),
+                        MENU_ID_RC,
+                        "STAFF",
+                        true,
+                        restoration.getApplicationNumber()
+                );
+                notificationClient.sendStaffActionRequiredNotification(
+                        assignedRc.getEmail(),
+                        assignedRc.getUsername(),
+                        restoration.getApplicationNumber(),
+                        title,
+                        rcMessage
+                );
+            } else {
+                log.warn("No active RC found to verify progress report of restoration {}", restoration.getApplicationNumber());
+            }
 
             // Notify ME
             if (restoration.getAssignedMeUserId() != null) {
@@ -842,28 +868,34 @@ public class MineRestorationService {
                 restoration.setCurrentStatus(STATUS_MRP_APPROVED);
                 // Issue work order
                 restoration.setWorkOrderIssuedAt(LocalDateTime.now());
-                notificationClient.sendStatusUpdateNotification(
-                        restoration.getApplicantEmail(),
-                        restoration.getApplicantName(),
-                        restoration.getApplicationNumber(),
-                        "MRP Approved — Work Order Issued",
-                        "Your application " + restoration.getApplicationNumber() + " for Mine Restoration has been approved. A work order has been issued to begin restoration."
-                );
-                notificationClient.sendUserNotification(
-                        "MRP Approved — Work Order Issued",
-                        "Your application " + restoration.getApplicationNumber()
-                                + " for Mine Restoration has been approved. Work order has been issued.",
-                        restoration.getApplicantUserId(),
-                        MENU_ID_APPLICANT,
-                        "CITIZEN",
-                        false,
-                        restoration.getApplicationNumber()
-                );
 
                 updateLeaseApplicationStatus(
                         restoration.getMiningLeaseApplicationNumber(),
                         STATUS_MRP_APPROVED,
                         STATUS_MRP_APPROVED
+                );
+
+                // Notify after the lease update (it can throw). The work order itself is
+                // uploaded later (uploadWorkOrder), which sends the "Work Order Issued" email.
+                if (restoration.getApplicantEmail() != null && !restoration.getApplicantEmail().isBlank()) {
+                    notificationClient.sendStatusUpdateNotification(
+                            restoration.getApplicantEmail(),
+                            restoration.getApplicantName(),
+                            restoration.getApplicationNumber(),
+                            "MRP APPROVED",
+                            "Your Mine Restoration Plan for application " + restoration.getApplicationNumber()
+                                    + " has been approved. A work order will be issued to begin restoration."
+                    );
+                }
+                notificationClient.sendUserNotification(
+                        "MRP Approved",
+                        "Your Mine Restoration Plan for application " + restoration.getApplicationNumber()
+                                + " has been approved. A work order will be issued to begin restoration.",
+                        restoration.getApplicantUserId(),
+                        MENU_ID_APPLICANT,
+                        "CITIZEN",
+                        false,
+                        restoration.getApplicationNumber()
                 );
             }
             case "REVISION_REQUESTED" -> {

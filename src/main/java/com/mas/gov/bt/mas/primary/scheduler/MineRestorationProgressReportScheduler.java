@@ -29,9 +29,7 @@ public class MineRestorationProgressReportScheduler {
     private String MENU_ID_APPLICANT       = "121"; // "Promoter Application List" (/MineRestorationappliantlist)
 
     /*
-     * Runs every day at 9:00 AM.
-     *
-     * Server timezone should be configured appropriately.
+     * Runs every day at 1:00 AM (server time).
      */
     @Scheduled(cron = "0 0 1 * * *")
     @Transactional
@@ -43,8 +41,13 @@ public class MineRestorationProgressReportScheduler {
 
         LocalDate today = LocalDate.now();
 
+        // Restoration is ongoing in all of these: the next 6-monthly report can fall
+        // due while the previous one is still being drafted or verified.
         List<String> activeStatuses = List.of(
-                "RESTORATION_IN_PROGRESS"
+                "RESTORATION_IN_PROGRESS",
+                "PROGRESS_REPORT_DRAFT",
+                "PROGRESS_REPORT_SUBMITTED",
+                "VERIFICATION_SUBMITTED"
         );
 
         List<MineRestorationApplication> applications =
@@ -149,37 +152,32 @@ public class MineRestorationProgressReportScheduler {
         /*
          * Send notification to promoter.
          */
+        String message = "Progress Report #"
+                + nextReportNumber
+                + " for Mine Restoration application "
+                + restoration.getApplicationNumber()
+                + " is now due. Please submit the progress "
+                + "report for the restoration work.";
+
         notificationClient.sendUserNotification(
                 "Mine Restoration Progress Report Due",
-                "Progress Report #"
-                        + nextReportNumber
-                        + " for Mine Restoration application "
-                        + restoration.getApplicationNumber()
-                        + " is now due. Please submit the progress "
-                        + "report for the restoration work.",
+                message,
                 restoration.getApplicantUserId(),
                 MENU_ID_APPLICANT,
                 "CITIZEN",
-                false,
+                true,
                 restoration.getApplicationNumber()
         );
 
-        /*
-         * Also send email if the NotificationClient supports
-         * sending email directly.
-         *
-         * Uncomment/adapt this according to your existing
-         * NotificationClient method.
-         */
-        /*
-        notificationClient.sendEmail(
-                restoration.getApplicantEmail(),
-                "Mine Restoration Progress Report Due",
-                "Your progress report for application "
-                        + restoration.getApplicationNumber()
-                        + " is now due."
-        );
-        */
+        if (restoration.getApplicantEmail() != null && !restoration.getApplicantEmail().isBlank()) {
+            notificationClient.sendStatusUpdateNotification(
+                    restoration.getApplicantEmail(),
+                    restoration.getApplicantName(),
+                    restoration.getApplicationNumber(),
+                    "PROGRESS REPORT DUE",
+                    message
+            );
+        }
 
         /*
          * Mark reminder as sent.
