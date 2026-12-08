@@ -177,16 +177,20 @@ public class RenewalEnvironmentalClearanceServiceImpl implements RenewalEnvironm
             createTask(master, entity, "MINING ENGINEER", userId, assignedMDEngineer.getUserId());
             entity.setAssignedMDId(assignedMDEngineer.getUserId());
 
-            notificationClient.sendEnvironmentalClearanceAssignmentNotification(
-                    assignedMDEngineer.getEmail(),
-                    assignedMDEngineer.getUsername(),
-                    entity.getApplicationNo(),
-                    "REVIEW APPLICATION");
+            if (assignedMDEngineer.getUserId() != null) {
+                if (assignedMDEngineer.getEmail() != null && !assignedMDEngineer.getEmail().isBlank()) {
+                    notificationClient.sendEnvironmentalClearanceAssignmentNotification(
+                            assignedMDEngineer.getEmail(),
+                            assignedMDEngineer.getUsername(),
+                            entity.getApplicationNo(),
+                            "REVIEW APPLICATION");
+                }
 
-            String title = "Renewal environmental clearance application has been assigned.";
-            String message = "An application for environmental clearance lease has been assigned for review. Application No. "+ entity.getApplicationNo()+" Please login in review the Geological report.";
-            String serviceId = MENU_ID_MINING_ENGINEER;
-            notificationClient.sendUserNotification(title, message, assignedMDEngineer.getUserId(), serviceId, "STAFF", true, entity.getApplicationNo());
+                String title = "Renewal environmental clearance application has been assigned.";
+                String message = "A renewal environmental clearance application has been assigned to you for review. Application No. "+ entity.getApplicationNo()+". Please log in to review the application.";
+                String serviceId = MENU_ID_MINING_ENGINEER;
+                notificationClient.sendUserNotification(title, message, assignedMDEngineer.getUserId(), serviceId, "STAFF", true, entity.getApplicationNo());
+            }
 
         }else {
 
@@ -225,16 +229,20 @@ public class RenewalEnvironmentalClearanceServiceImpl implements RenewalEnvironm
             createTask(master, entity, "MPCD", userId, assignedMPCD.getUserId());
             entity.setAssignedMPCDId(assignedMPCD.getUserId());
 
-            notificationClient.sendEnvironmentalClearanceAssignmentNotification(
-                    assignedMPCD.getEmail(),
-                    assignedMPCD.getUsername(),
-                    entity.getApplicationNo(),
-                    "REVIEW APPLICATION");
+            if (assignedMPCD.getUserId() != null) {
+                if (assignedMPCD.getEmail() != null && !assignedMPCD.getEmail().isBlank()) {
+                    notificationClient.sendEnvironmentalClearanceAssignmentNotification(
+                            assignedMPCD.getEmail(),
+                            assignedMPCD.getUsername(),
+                            entity.getApplicationNo(),
+                            "REVIEW APPLICATION");
+                }
 
-            String title = "Renewal environmental clearance application has been assigned.";
-            String message = "An application for environmental clearance lease has been assigned for review. Application No. "+ entity.getApplicationNo()+" Please login in review the Geological report.";
-            String serviceId = MENU_ID_MPCD;
-            notificationClient.sendUserNotification(title, message, assignedMPCD.getUserId(), serviceId, "STAFF", true, entity.getApplicationNo());
+                String title = "Renewal environmental clearance application has been assigned.";
+                String message = "A renewal environmental clearance application has been assigned to you for review. Application No. "+ entity.getApplicationNo()+". Please log in to review the application.";
+                String serviceId = MENU_ID_MPCD;
+                notificationClient.sendUserNotification(title, message, assignedMPCD.getUserId(), serviceId, "STAFF", true, entity.getApplicationNo());
+            }
 
         }
 
@@ -384,6 +392,12 @@ public class RenewalEnvironmentalClearanceServiceImpl implements RenewalEnvironm
     }
 
     private void createTask(ApplicationMaster master, EnvironmentClearanceRenewal application, String role, Long userId, Long directorId) {
+        if (directorId == null) {
+            // Escalated by the workflow resolver (no eligible officer): masters has already
+            // queued the escalation, so no local task is created.
+            log.warn("No assignee for role {} on application {}; task not created (escalated)", role, application.getApplicationNo());
+            return;
+        }
         LocalDateTime now = LocalDateTime.now();
 
         TaskManagement task = new TaskManagement();
@@ -807,9 +821,19 @@ public class RenewalEnvironmentalClearanceServiceImpl implements RenewalEnvironm
             ReassignTaskRequest request,
             Long userId
     ) {
+        // Validate the new assignee before any task is changed or email is sent.
+        UserWorkloadProjection userDetails = request.getNewAssigneeUserId() != null
+                ? renewalEnvironmentalClearanceRepository.findUserDetails(request.getNewAssigneeUserId())
+                : null;
+        if (userDetails == null || userDetails.getUserId() == null) {
+            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                    "The selected assignee was not found or is not active.");
+        }
 
-        List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"MPCD","ASSIGNED TO MPCD", SERVICE_CODE);
-        if (task.isEmpty()) {
+        // Tasks are stored with status "ASSIGNED TO MPCD" and role "MPCD" (the arguments
+        // were previously swapped, so this always found nothing).
+        List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"ASSIGNED TO MPCD","MPCD", SERVICE_CODE);
+        if (task == null || task.isEmpty()) {
             throw new BusinessException("No Task Found");
         }
 
@@ -844,8 +868,6 @@ public class RenewalEnvironmentalClearanceServiceImpl implements RenewalEnvironm
         renewalEnvironmentalClearanceRepository.save(entity);
 
         TaskManagement firstTask = task.getFirst();
-
-        UserWorkloadProjection userDetails = renewalEnvironmentalClearanceRepository.findUserDetails(request.getNewAssigneeUserId());
 
         notificationClient.sendTaskRenewalEnvironmentalClearanceReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),

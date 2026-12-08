@@ -120,23 +120,23 @@ public class SurfaceCollectionBankGuaranteeServiceImpl
                 surfaceCollectionAuctionRepository.findUserDetails(surfaceCollectionAuctionApplication1.getAssignedMdUserId());
 
 
-        // Notification and Email
-        if (userMDDetails.getEmail() != null) {
+        // Notification and Email. The BG is already saved at this point, so a missing or
+        // inactive MD is logged rather than failing the promoter's submission.
+        if (userMDDetails != null && userMDDetails.getEmail() != null && !userMDDetails.getEmail().isBlank()) {
             notificationClient.sendSurfaceCollectionAuctionMailToMDBGSubmitted(
                     userMDDetails.getEmail(),
                     userMDDetails.getUsername(),
                     surfaceCollectionAuctionApplication1.getApplicationNo());
-        }else {
-           throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND, "User Email ID not found");
+        } else {
+            log.warn("Assigned MD not found or has no email; BG submitted email for auction {} not sent",
+                    surfaceCollectionAuctionApplication1.getApplicationNo());
         }
 
-        if(userMDDetails.getUserId()!= null) {
-            String title = "Bank guarantor details has been submitted Surface Collection Auction.";
-            String message = "Bank guarantor details has been submitted for surface collection auction. Application No. "+ surfaceCollectionAuctionApplication1.getApplicationNo();
+        if (userMDDetails != null && userMDDetails.getUserId() != null) {
+            String title = "Bank guarantee details have been submitted for Surface Collection Auction.";
+            String message = "Bank guarantee details have been submitted for surface collection auction. Application No. "+ surfaceCollectionAuctionApplication1.getApplicationNo();
             String serviceId = MENU_ID_MINING_DIRECTOR;
             notificationClient.sendUserNotification(title, message, userMDDetails.getUserId(), serviceId, "STAFF", true, surfaceCollectionAuctionApplication1.getApplicationNo());
-        }else {
-            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND, "User ID not found.");
         }
 
         return map(bg);
@@ -209,23 +209,23 @@ public class SurfaceCollectionBankGuaranteeServiceImpl
                 surfaceCollectionAuctionRepository.findUserDetails(surfaceCollectionAuctionApplication1.getAssignedMdUserId());
 
 
-        // Notification and Email
-        if (userMDDetails.getEmail() != null) {
+        // Notification and Email. The BG is already saved at this point, so a missing or
+        // inactive MD is logged rather than failing the promoter's submission.
+        if (userMDDetails != null && userMDDetails.getEmail() != null && !userMDDetails.getEmail().isBlank()) {
             notificationClient.sendSurfaceCollectionAuctionMailToMDBGSubmitted(
                     userMDDetails.getEmail(),
                     userMDDetails.getUsername(),
                     surfaceCollectionAuctionApplication1.getApplicationNo());
-        }else {
-            throw new BusinessException(ErrorCodes.BAD_REQUEST, "User Email address not found.");
+        } else {
+            log.warn("Assigned MD not found or has no email; BG resubmitted email for auction {} not sent",
+                    surfaceCollectionAuctionApplication1.getApplicationNo());
         }
 
-        if(userMDDetails.getUserId()!= null) {
-            String title = "Bank guarantor details has been resubmitted Surface Collection Auction.";
-            String message = "Bank guarantor details has been resubmitted for surface collection auction. Application No. "+ surfaceCollectionAuctionApplication1.getApplicationNo();
+        if (userMDDetails != null && userMDDetails.getUserId() != null) {
+            String title = "Bank guarantee details have been resubmitted for Surface Collection Auction.";
+            String message = "Bank guarantee details have been resubmitted for surface collection auction. Application No. "+ surfaceCollectionAuctionApplication1.getApplicationNo();
             String serviceId = MENU_ID_MINING_DIRECTOR;
             notificationClient.sendUserNotification(title, message, userMDDetails.getUserId(), serviceId, "STAFF", true, surfaceCollectionAuctionApplication1.getApplicationNo());
-        }else {
-            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND, "MD User ID not found.");
         }
 
         return map(surfaceCollectionBankGuarantee);

@@ -173,16 +173,17 @@ public class SurfaceCollectionAuctionServiceImpl implements SurfaceCollectionAuc
 
         createTask(master,entity,"MINING_DIRECTOR",userId, assignedMD.getUserId());
 
-        // Notification and Email
-        if (assignedMD.getEmail() != null) {
+        // Notification and Email. A missing email address must not fail (and roll back)
+        // the auction: log it and still send the in-app notice.
+        if (assignedMD.getEmail() != null && !assignedMD.getEmail().isBlank()) {
             notificationClient.sendSurfaceCollectionAuctionMailToMDAssigned(
                     assignedMD.getEmail(),
                     assignedMD.getUsername(),
                     entity.getApplicationNo());
-        }else {
-            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,"Assigned MD Email ID not Found");
+        } else {
+            log.warn("Assigned MD {} has no email address; auction {} assignment email not sent",
+                    assignedMD.getUserId(), entity.getApplicationNo());
         }
-
 
         if(assignedMD.getUserId()!= null) {
             String title = "Surface Collection Auction application has been assigned.";
@@ -190,7 +191,7 @@ public class SurfaceCollectionAuctionServiceImpl implements SurfaceCollectionAuc
             String serviceId = MENU_ID_MINING_DIRECTOR;
             notificationClient.sendUserNotification(title, message, assignedMD.getUserId(), serviceId, "STAFF", true, entity.getApplicationNo());
         }else {
-            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,"Assigned MD user ID not Found");
+            log.warn("No MD user id for auction {}; in-app notice not sent", entity.getApplicationNo());
         }
 
         return mapToResponse(entity);

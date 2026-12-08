@@ -224,7 +224,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         recordHouseholdThresholdEntry("MINING_LEASE", saved.getApplicationNumber(), saved.getApplicantCid());
         recordHouseholdThresholdEntity("MINING_LEASE", saved.getApplicationNumber(), saved.getApplicantCid(), saved.getExpPermitNo());
 
-        notifyPromoter(req.getPromoterId(), saved.getApplicationNumber());
+        notifyPromoter(req, saved.getApplicationNumber());
 
         return toResponseFromMl(saved, req.getFileIds());
     }
@@ -341,7 +341,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         recordHouseholdThresholdEntry("QUARRYING", saved.getApplicationNumber(), saved.getApplicantCid());
         recordHouseholdThresholdEntity("QUARRY_LEASE", saved.getApplicationNumber(), saved.getApplicantCid(), null);
 
-        notifyPromoter(req.getPromoterId(), saved.getApplicationNumber());
+        notifyPromoter(req, saved.getApplicationNumber());
 
         return toResponseFromQl(saved, req.getFileIds());
     }
@@ -423,7 +423,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         }
         recordHouseholdThresholdEntity("SURFACE_COLLECTION_PERMIT", saved.getApplicationNo(), saved.getApplicantCid(), saved.getPermitNo());
 
-        notifyPromoter(req.getPromoterId(), saved.getApplicationNo());
+        notifyPromoter(req, saved.getApplicationNo());
 
         return toResponseFromSc(saved, req.getFileIds());
     }
@@ -487,7 +487,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         }
         recordHouseholdThresholdEntity("STOCK_LIFTING", saved.getApplicationNo(), saved.getApplicantCid(), saved.getStockLiftingPermitNo());
 
-        notifyPromoter(req.getPromoterId(), saved.getApplicationNo());
+        notifyPromoter(req, saved.getApplicationNo());
 
         return toResponseFromSL(saved, req.getFileIds());
     }
@@ -876,12 +876,25 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         return applicationMasterRepository.save(master);
     }
 
-    private void notifyPromoter(Long promoterId, String applicationNo) {
-        if (promoterId == null) return;
-        UserWorkloadProjection promoter = entryRepository.findUserDetails(promoterId);
-        if (promoter == null || promoter.getEmail() == null) return;
-        notificationClient.sendApprovalManualEntryNotification(
-                promoter.getEmail(), promoter.getUsername(), applicationNo);
+    /**
+     * Emails the promoter that the manual entry was recorded. The promoter is a citizen,
+     * so the address comes from the entry itself (applicantEmail) or, failing that, the
+     * promoter's citizen account — not from the staff users table, which never has them.
+     */
+    private void notifyPromoter(ManualMiningEntryRequestDTO req, String applicationNo) {
+        String email = req.getApplicantEmail();
+        String name = req.getApplicantName();
+        if ((email == null || email.isBlank()) && req.getPromoterId() != null) {
+            ApplicantAccount account = applicantAccountRepository.findById(req.getPromoterId()).orElse(null);
+            if (account != null) {
+                email = account.getEmail();
+            }
+        }
+        if (email == null || email.isBlank()) {
+            log.warn("No promoter email for manual entry {}; approval email not sent", applicationNo);
+            return;
+        }
+        notificationClient.sendApprovalManualEntryNotification(email, name, applicationNo);
     }
 
     /**

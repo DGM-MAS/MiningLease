@@ -198,7 +198,8 @@ public class ManualMiningLeaseService {
             MiningLeaseApplication app = findApplicationById(application.getId());
             ApplicationMaster master1 = app.getApplicationMaster();
 
-            if (app.getApplicantEmail() != null) {
+            // Drafts are not approved yet: only notify on the final (non-draft) save.
+            if (!isDraft && app.getApplicantEmail() != null && !app.getApplicantEmail().isBlank()) {
                 notificationClient.sendApprovalNotification(
                         app.getApplicantEmail(),
                         app.getApplicantName(),

@@ -403,7 +403,8 @@ public class SampleTransportClearanceServiceImpl
                     request.getGsdFocalId()
             );
 
-            UserWorkloadProjection applicantDetails = repository.findUserDetails(sampleTransportClearanceEntity.getCreatedBy());
+            // The applicant is a citizen (t_citizens), not a staff user.
+            UserWorkloadProjection applicantDetails = repository.findCitizenDetails(sampleTransportClearanceEntity.getCreatedBy());
 
             UserWorkloadProjection assignedGHDFocal = repository.findUserDetails(request.getGsdFocalId());
 
@@ -414,12 +415,12 @@ public class SampleTransportClearanceServiceImpl
                             applicantDetails.getUsername(),
                             sampleTransportClearanceEntity.getApplicationNo(),
                             sampleTransportClearanceEntity.getStatus(),
-                            "ASSIGNED"
+                            "A GSD focal officer has been assigned to review your sample transport clearance application."
                     );
                 }
 
-                String title = "Application has been status has been updated.";
-                String message = "Application number " + sampleTransportClearanceEntity.getApplicationNo() + "GHD focal has been assigned.";
+                String title = "Application status has been updated.";
+                String message = "Application number " + sampleTransportClearanceEntity.getApplicationNo() + ": a GSD focal officer has been assigned.";
                 String serviceId = MENU_ID_APPLICANT;
                 notificationClient.sendUserNotification(title, message, sampleTransportClearanceEntity.getCreatedBy(), serviceId, "CITIZEN", false, sampleTransportClearanceEntity.getApplicationNo());
             }
@@ -431,8 +432,8 @@ public class SampleTransportClearanceServiceImpl
                         sampleTransportClearanceEntity.getApplicationNo(),
                         "ASSIGNED");
 
-                String title = "A new geo physics application has been assigned.";
-                String message = "A new geo physics application has been assigned.";
+                String title = "A new sample transport clearance application has been assigned.";
+                String message = "Sample transport clearance application " + sampleTransportClearanceEntity.getApplicationNo() + " has been assigned to you for review.";
                 String serviceId = MENU_ID_GSD_FOCAL;
                 notificationClient.sendUserNotification(title, message, assignedGHDFocal.getUserId(), serviceId, "STAFF", true, sampleTransportClearanceEntity.getApplicationNo());
             }
@@ -478,7 +479,7 @@ public class SampleTransportClearanceServiceImpl
                                 applicantDetails.getEmail(),
                                 applicantDetails.getUsername(),
                                 sampleTransportClearanceEntity.getApplicationNo(),
-                                "REJECTED"
+                                request.getRemarks()
                         );
 
                         String title = "Your sample transport clearance application has been rejected by GSD Chief.";
@@ -487,7 +488,8 @@ public class SampleTransportClearanceServiceImpl
                         notificationClient.sendUserNotification(title, message, applicantDetails.getUserId(), serviceId, "CITIZEN", false, sampleTransportClearanceEntity.getApplicationNo());
 
                     } else {
-                        throw new BusinessException("Applicant details not found for notification");
+                        // The rejection is already saved; a missing applicant must not turn it into an error.
+                        log.warn("Applicant not found for rejected sample transport clearance {}; not notified", sampleTransportClearanceEntity.getApplicationNo());
                     }
 
                 }
@@ -508,7 +510,7 @@ public class SampleTransportClearanceServiceImpl
                         applicationMasterRepository.save(applicationMaster);
                     }
 
-                    if (applicantDetails.getUserId() != null) {
+                    if (applicantDetails != null && applicantDetails.getUserId() != null) {
                         assert applicationMaster != null;
                         createTask(
                                 applicationMaster,
@@ -523,7 +525,8 @@ public class SampleTransportClearanceServiceImpl
                                 applicantDetails.getUsername(),
                                 sampleTransportClearanceEntity.getApplicationNo());
                     } else {
-                        throw new BusinessException("Assigned GHD Chief details not found for notification");
+                        // The approval is already saved; a missing applicant must not turn it into an error.
+                        log.warn("Applicant not found for approved sample transport clearance {}; not notified", sampleTransportClearanceEntity.getApplicationNo());
                     }
                 }
                 default -> throw new BusinessException("Invalid status value");
@@ -536,17 +539,26 @@ public class SampleTransportClearanceServiceImpl
     public void reassignTaskGSDChief(ReassignTaskRequest request, Long userId) {
         log.info("GHD chief reassigning task: {} by user: {}", request.getApplicationNumber(), userId);
 
+        // Validate the new assignee before anything is changed or emailed.
+        UserWorkloadProjection userDetails = request.getNewAssigneeUserId() != null
+                ? repository.findUserDetails(request.getNewAssigneeUserId())
+                : null;
+        if (userDetails == null || userDetails.getUserId() == null) {
+            throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                    "The selected assignee was not found or is not active.");
+        }
+
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"SUBMITTED","GSD_CHIEF", SERVICE_CODE);
+
+        if (task == null || task.isEmpty()) {
+            throw new BusinessException("No Task Found");
+        }
 
         SampleTransportClearanceEntity sampleTransportClearanceEntity = repository.findByApplicationNo(request.getApplicationNumber())
                 .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
 
         sampleTransportClearanceEntity.setAssignedGSDChiefId(request.getNewAssigneeUserId());
         repository.save(sampleTransportClearanceEntity);
-
-        if (task == null) {
-            throw new BusinessException("No Task Found");
-        }
 
         for(TaskManagement taskManagement : task) {
             taskManagement.setAssignedToUserId(request.getNewAssigneeUserId());
@@ -559,8 +571,6 @@ public class SampleTransportClearanceServiceImpl
         taskManagementRepository.saveAll(task);
 
         TaskManagement firstTask = task.getFirst();
-
-        UserWorkloadProjection userDetails = repository.findUserDetails(request.getNewAssigneeUserId());
 
         notificationClient.sendTaskReassignmentNotification(
                 userDetails.getEmail(), userDetails.getUsername(),
@@ -633,7 +643,8 @@ public class SampleTransportClearanceServiceImpl
 
         ApplicationMaster applicationMaster = sampleTransportClearanceEntity.getApplicationMaster();
 
-        UserWorkloadProjection applicantDetails = repository.findUserDetails(sampleTransportClearanceEntity.getCreatedBy());
+        // The applicant is a citizen (t_citizens), not a staff user.
+        UserWorkloadProjection applicantDetails = repository.findCitizenDetails(sampleTransportClearanceEntity.getCreatedBy());
 
         UserWorkloadProjection assignedChiefDetails = repository.findUserDetails(sampleTransportClearanceEntity.getAssignedGSDChiefId());
 
@@ -663,7 +674,7 @@ public class SampleTransportClearanceServiceImpl
                                 applicantDetails.getEmail(),
                                 applicantDetails.getUsername(),
                                 sampleTransportClearanceEntity.getApplicationNo(),
-                                "REJECTED"
+                                request.getRemarksGSDFocal()
                         );
 
                         String title = "Your sample transport clearance application has been rejected by GSD focal.";
@@ -672,7 +683,8 @@ public class SampleTransportClearanceServiceImpl
                         notificationClient.sendUserNotification(title, message, applicantDetails.getUserId(), serviceId, "CITIZEN", false, sampleTransportClearanceEntity.getApplicationNo());
 
                     } else {
-                        throw new BusinessException("Applicant details not found for notification");
+                        // The rejection is already saved; a missing applicant must not turn it into an error.
+                        log.warn("Applicant not found for rejected sample transport clearance {}; not notified", sampleTransportClearanceEntity.getApplicationNo());
                     }
 
                 }
