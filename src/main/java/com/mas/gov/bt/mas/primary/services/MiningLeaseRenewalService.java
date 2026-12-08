@@ -551,7 +551,8 @@ public class MiningLeaseRenewalService {
                                     notificationClient.sendApprovalNotification(
                                             app.getApplicantEmail(),
                                             app.getApplicantName(),
-                                            app.getApplicationNumber());
+                                            app.getApplicationNumber(),
+                                            "Your FMFS for the mining lease renewal has been approved by the Director.");
                                 }
 
                                 assert master != null;
@@ -625,13 +626,7 @@ public class MiningLeaseRenewalService {
                                     me.getUserId(), MENU_ID_MINE_ENGINEER, "STAFF", true, app.getApplicationNumber());
                         }
 
-                        if (app.getApplicantEmail() != null) {
-                            notificationClient.sendApprovalNotification(
-                                    app.getApplicantEmail(),
-                                    app.getApplicantName(),
-                                    app.getApplicationNumber());
-                        }
-
+                        // The MLA-signed / bank guarantee email below is the approval email for this step.
                         notifyPromoterBankGuaranteeRequired(app);
                     }
                 }
@@ -749,13 +744,7 @@ public class MiningLeaseRenewalService {
             }
         }
 
-        if (app.getApplicantEmail() != null) {
-            notificationClient.sendApprovalNotification(
-                    app.getApplicantEmail(),
-                    app.getApplicantName(),
-                    app.getApplicationNumber());
-        }
-
+        // The MLA-signed / bank guarantee email below is the approval email for this step.
         notifyPromoterBankGuaranteeRequired(app);
 
         log.info("ERB regularization payment confirmed — application {} transitioned to APPROVED BY DIRECTOR", applicationNo);

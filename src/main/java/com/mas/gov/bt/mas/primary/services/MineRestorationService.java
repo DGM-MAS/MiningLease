@@ -1082,12 +1082,15 @@ public class MineRestorationService {
                     progressReport.setStatus(STATUS_ERB_UTILIZED);
                     progressReportRepository.save(progressReport);
                 }
-                notificationClient.sendRejectionNotification(
+                notificationClient.sendStatusUpdateNotification(
                         restoration.getApplicantEmail(),
                         restoration.getApplicantName(),
                         restoration.getApplicationNumber(),
-                        request.getRemarks() != null ? request.getRemarks()
-                                : "Restoration not satisfactory. ERB will be utilized by DGM."
+                        "ERB UTILIZED",
+                        "The restoration work was not satisfactory. The Environmental Restoration Bond (ERB) will be utilized by DGM."
+                                + (request.getRemarks() != null && !request.getRemarks().isBlank()
+                                        ? " Remarks: " + request.getRemarks()
+                                        : "")
                 );
                 notificationClient.sendUserNotification(
                         "ERB Utilized — Restoration Not Satisfactory",
@@ -1145,10 +1148,13 @@ public class MineRestorationService {
 
         restorationApplicationRepository.save(restoration);
 
-        notificationClient.sendApprovalNotification(
+        notificationClient.sendStatusUpdateNotification(
                 restoration.getApplicantEmail(),
                 restoration.getApplicantName(),
-                restoration.getApplicationNumber()
+                restoration.getApplicationNumber(),
+                "ERB RELEASED",
+                "The ERB Release Letter has been issued for your Mine Restoration application. "
+                        + "The Environmental Restoration Bond (ERB) will be refunded through BIRMS."
         );
         notificationClient.sendUserNotification(
                 "ERB Release Letter Issued",

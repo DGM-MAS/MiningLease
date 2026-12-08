@@ -202,7 +202,8 @@ public class ManualMiningLeaseService {
                 notificationClient.sendApprovalNotification(
                         app.getApplicantEmail(),
                         app.getApplicantName(),
-                        app.getApplicationNumber());
+                        app.getApplicationNumber(),
+                        "Your mining lease has been recorded in the system as approved.");
             }
             // =====================================================
             // 9. FINAL SAVE (ONLY ONCE)

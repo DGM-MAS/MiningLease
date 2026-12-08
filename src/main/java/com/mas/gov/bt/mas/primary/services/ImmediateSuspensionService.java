@@ -637,13 +637,14 @@ public class ImmediateSuspensionService {
                     applicationMasterRepository.save(master);
                 }
 
+                // Acknowledge the promoter's own submission (the officer is notified below).
                 if (app.getApplicantEmail() != null) {
-                    notificationClient.sendImmediateSuspensionRevisionRequestPromoterNotification(
+                    notificationClient.sendStatusUpdateNotification(
                             app.getApplicantEmail(),
                             app.getApplicantName(),
                             app.getApplicationNumber(),
                             app.getCurrentStatus(),
-                            "Rectification Submitted");
+                            "Your rectification has been submitted and is under review by the department.");
                 }
                 if (app.getCreatedBy() != null) {
                     String title = "Immediate Suspension Rectification Submitted";
@@ -780,7 +781,7 @@ public class ImmediateSuspensionService {
                             app.getApplicantName(),
                             app.getApplicationNumber(),
                             app.getCurrentStatus(),
-                            "Rectification Needed");
+                            request.getRemarks());
                 }
                 if (app.getPromoterUserId() != null) {
                     String title = "Immediate Suspension Rectification Needed";
@@ -893,7 +894,7 @@ public class ImmediateSuspensionService {
                                 app.getApplicantName(),
                                 app.getApplicationNumber(),
                                 app.getCurrentStatus(),
-                                "Rectification Needed");
+                                request.getRemarks());
                     }
                     if (app.getPromoterUserId() != null) {
                         String title = "Immediate Suspension Rectification Needed";

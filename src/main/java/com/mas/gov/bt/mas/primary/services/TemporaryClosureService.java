@@ -696,7 +696,8 @@ public class TemporaryClosureService {
                         notificationClient.sendApprovalNotification(
                                 app.getApplicantEmail(),
                                 app.getApplicantName(),
-                                app.getApplicationId()
+                                app.getApplicationId(),
+                                "Your temporary closure application has been approved."
                         );
                     }
 
