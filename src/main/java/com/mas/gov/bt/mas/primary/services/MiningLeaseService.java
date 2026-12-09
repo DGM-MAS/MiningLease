@@ -4367,12 +4367,18 @@ public class MiningLeaseService {
 
         List<String> archivedStatuses = List.of("MINING LEASE APPROVED");
 
-        Optional<UserActiveSite> activeSite = userActiveSiteRepository.findById(userId);
-        if (activeSite.isEmpty()) {
-            return SuccessResponse.fromPage("Assigned applications fetched successfully", Page.<MiningLeaseApplication>empty(pageable).map(mapper::toResponse));
+        // The browser tab's own site (X-Active-Site-Id) wins over the shared per-user row, so two
+        // sessions of one account can work under different sites; ownership is checked below.
+        Long siteId = requestedActiveSiteId();
+        if (siteId == null) {
+            Optional<UserActiveSite> activeSite = userActiveSiteRepository.findById(userId);
+            if (activeSite.isEmpty()) {
+                return SuccessResponse.fromPage("Assigned applications fetched successfully", Page.<MiningLeaseApplication>empty(pageable).map(mapper::toResponse));
+            }
+            siteId = activeSite.get().getSiteId();
         }
 
-        Optional<SiteMaster> site = siteMasterRepository.findById(activeSite.get().getSiteId());
+        Optional<SiteMaster> site = siteMasterRepository.findById(siteId);
         if (site.isEmpty() || !"MINING_LEASE".equals(site.get().getLeaseType())
                 || !userId.equals(site.get().getApplicantUserId())) {
             return SuccessResponse.fromPage("Assigned applications fetched successfully", Page.<MiningLeaseApplication>empty(pageable).map(mapper::toResponse));
@@ -4429,5 +4435,22 @@ public class MiningLeaseService {
                 "Assigned applications fetched successfully",
                 responsePage
         );
+    }
+
+    private static Long requestedActiveSiteId() {
+        org.springframework.web.context.request.RequestAttributes attrs =
+                org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if (!(attrs instanceof org.springframework.web.context.request.ServletRequestAttributes servletAttrs)) {
+            return null;
+        }
+        String raw = servletAttrs.getRequest().getHeader("X-Active-Site-Id");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }
