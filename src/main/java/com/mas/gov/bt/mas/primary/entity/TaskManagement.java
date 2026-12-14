@@ -56,7 +56,13 @@ public class TaskManagement {
     private String actionRemarks;
 
     @Column(name = "reassignment_count")
+    @Builder.Default
     private Integer reassignmentCount = 0;
+
+    /** Never null: rows created before @Builder.Default have a null count in the DB. */
+    public Integer getReassignmentCount() {
+        return reassignmentCount != null ? reassignmentCount : 0;
+    }
 
     @Column(name = "deadline_date")
     private LocalDateTime deadlineDate;

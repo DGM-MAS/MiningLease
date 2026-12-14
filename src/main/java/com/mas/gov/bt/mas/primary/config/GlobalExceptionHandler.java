@@ -97,6 +97,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleBusinessException(
             com.mas.gov.bt.mas.primary.exception.BusinessException ex, HttpServletRequest request) {
         log.warn("BusinessException [{}] at {}: {}", ex.getErrorCode(), request.getRequestURI(), ex.getDetails());
+        if (!ErrorCodes.isKnownCode(ex.getErrorCode())) {
+            // Called as new BusinessException("some message") — the text is the reason, not a code
+            return build(HttpStatus.BAD_REQUEST, ErrorCodes.BAD_REQUEST,
+                    ex.getDetails() != null ? ex.getDetails() : ex.getErrorCode());
+        }
         return build(HttpStatus.BAD_REQUEST, ex.getErrorCode(),
                 ex.getDetails() != null ? ex.getDetails() : "Request could not be processed.");
     }
@@ -105,6 +110,15 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleCustomRuntimeException(
             CustomRuntimeException ex, HttpServletRequest request) {
         log.warn("CustomRuntimeException at {}: {}", request.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, ErrorCodes.BAD_REQUEST,
+                ex.getMessage() != null ? ex.getMessage() : "The request could not be completed.");
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    public ResponseEntity<ApiErrorResponse> handleIllegalArgumentOrState(
+            RuntimeException ex, HttpServletRequest request) {
+        // Thrown by our own validation checks with a readable reason — return it as-is
+        log.warn("{} at {}: {}", ex.getClass().getSimpleName(), request.getRequestURI(), ex.getMessage());
         return build(HttpStatus.BAD_REQUEST, ErrorCodes.BAD_REQUEST,
                 ex.getMessage() != null ? ex.getMessage() : "The request could not be completed.");
     }

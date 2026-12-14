@@ -283,4 +283,8 @@ public class ErrorCodes {
     public static String getErrorDescription(String errorCode) {
         return errorDescriptions.getOrDefault(errorCode, "Unknown error.");
     }
+
+    public static boolean isKnownCode(String errorCode) {
+        return errorCode != null && errorDescriptions.containsKey(errorCode);
+    }
 }

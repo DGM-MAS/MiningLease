@@ -1157,7 +1157,8 @@ public class MiningLeaseService {
         UserWorkloadProjection userDetails = requireActiveAssignee(request.getNewAssigneeUserId());
         List<TaskManagement> task = taskManagementRepository.findByApplicationNumberAndTaskStatusAndAssignedToRoleAndServiceCode(request.getApplicationNumber(),"MPCD ASSIGNED","MPCD_FOCAL", SERVICE_CODE);
         if (task == null || task.isEmpty()) {
-           throw new BusinessException("No Task Found");
+           throw new BusinessException(ErrorCodes.RECORD_NOT_FOUND,
+                   "No pending MPCD task found for application " + request.getApplicationNumber() + ".");
         }
 
         for(TaskManagement taskManagement : task) {
