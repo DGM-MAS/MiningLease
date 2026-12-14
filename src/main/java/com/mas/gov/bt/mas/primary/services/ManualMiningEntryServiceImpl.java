@@ -114,19 +114,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                                                         String prefix, String status, LocalDateTime now) {
         MiningLeaseApplication ml = new MiningLeaseApplication();
 
-        Long regionId = 0L;
-        if(req.getDzongkhag() != null){
-
-            Optional<DzongkhagLookup> dzongkhagLookup = Optional.of(new DzongkhagLookup());
-
-            dzongkhagLookup = dzongkhagLookupRepository.findById(req.getDzongkhag());
-
-            if(dzongkhagLookup.isPresent()){
-                DzongkhagLookup lookup = dzongkhagLookup.get();
-                regionId = lookup.getRegion().getId();
-            }
-
-        }
+        GewogLookup gewog = resolveGewog(req.getGewog());
+        Long regionId = resolveRegionId(gewog);
         ml.setApplicantType(req.getApplicantType());
         ml.setApplicantCid(req.getApplicantCid());
         ml.setApplicantName(req.getApplicantName());
@@ -144,12 +133,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         ml.setEcFileId(req.getEcFileId());
         ml.setEcNumber(req.getEcNumber());
         ml.setPlaceOfMiningActivity(req.getPlaceOfActivity());
-        DzongkhagLookup mlDzongkhag = resolveDzongkhag(req.getDzongkhag());
-        if (mlDzongkhag != null) {
-            ml.setDzongkhag(mlDzongkhag);
-            ml.setRegionId(mlDzongkhag.getRegion() != null ? mlDzongkhag.getRegion().getId() : null);
-        }
-        ml.setGewog(resolveGewog(req.getGewog()));
+        ml.setDzongkhag(resolveDzongkhag(req.getDzongkhag()));
+        ml.setGewog(gewog);
         ml.setNearestVillage(resolveVillage(req.getNearestVillage()));
         ml.setDungkhag(req.getDungkhag());
         ml.setTypeOfMines(req.getTypeOfMines());
@@ -208,9 +193,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         ml.setSubmittedAt(now);
         ml.setApprovedAt(now);
         ml.setIsActive(true);
-
         ml.setRegionId(regionId);
-
 
         MiningLeaseApplication saved = mlRepo.save(ml);
         saveAttachments(req.getFileIds(), saved.getApplicationNumber());
@@ -233,19 +216,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                                                         String prefix, String status, LocalDateTime now) {
         QuarryLeaseApplication ql = new QuarryLeaseApplication();
 
-        Long regionId = 0L;
-        if(req.getDzongkhag() != null){
-
-            Optional<DzongkhagLookup> dzongkhagLookup = Optional.of(new DzongkhagLookup());
-
-            dzongkhagLookup = dzongkhagLookupRepository.findById(req.getDzongkhag());
-
-            if(dzongkhagLookup.isPresent()){
-                DzongkhagLookup lookup = dzongkhagLookup.get();
-                regionId = lookup.getRegion().getId();
-            }
-
-        }
+        GewogLookup gewog = resolveGewog(req.getGewog());
+        Long regionId = resolveRegionId(gewog);
 
         ql.setApplicantType(req.getApplicantType());
         ql.setApplicantCid(req.getApplicantCid());
@@ -265,11 +237,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         ql.setEcNumber(req.getEcNumber());
         ql.setMlaSignedDocId(req.getMlaSignedDocId());
         ql.setPlaceOfMiningActivity(req.getPlaceOfActivity());
-        DzongkhagLookup qlDzongkhag = resolveDzongkhag(req.getDzongkhag());
-        if (qlDzongkhag != null) {
-            ql.setDzongkhag(qlDzongkhag);
-        }
-        ql.setGewog(resolveGewog(req.getGewog()));
+        ql.setDzongkhag(resolveDzongkhag(req.getDzongkhag()));
+        ql.setGewog(gewog);
         ql.setNearestVillage(resolveVillage(req.getNearestVillage()));
         ql.setDungkhag(req.getDungkhag());
         ql.setTypeOfMines(req.getTypeOfMines());
@@ -350,19 +319,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                                                         String prefix, String status, LocalDateTime now) {
         SurfaceCollectionPermitEntity sc = new SurfaceCollectionPermitEntity();
 
-        Long regionId = 0L;
-        if(req.getDzongkhag() != null){
-
-            Optional<DzongkhagLookup> dzongkhagLookup = Optional.of(new DzongkhagLookup());
-
-            dzongkhagLookup = dzongkhagLookupRepository.findById(req.getDzongkhag());
-
-            if(dzongkhagLookup.isPresent()){
-                DzongkhagLookup lookup = dzongkhagLookup.get();
-                regionId = lookup.getRegion().getId();
-            }
-
-        }
+        GewogLookup gewog = resolveGewog(req.getGewog());
+        Long regionId = resolveRegionId(gewog);
 
         sc.setApplicantCid(req.getApplicantCid());
         sc.setApplicantName(req.getApplicantName());
@@ -421,6 +379,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
             master.setSiteId(provisionedSite.getId());
             applicationMasterRepository.save(master);
         }
+        recordHouseholdThresholdEntry("SURFACE_COLLECTION_PERMIT", saved.getApplicationNo(), saved.getApplicantCid());
         recordHouseholdThresholdEntity("SURFACE_COLLECTION_PERMIT", saved.getApplicationNo(), saved.getApplicantCid(), saved.getPermitNo());
 
         notifyPromoter(req, saved.getApplicationNo());
@@ -432,6 +391,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private ManualMiningEntryResponseDTO createSLEntry(ManualMiningEntryRequestDTO req, Long userId,
                                                        String prefix, String status, LocalDateTime now) {
         StockLiftingApplication sl = new StockLiftingApplication();
+        GewogLookup gewog = resolveGewog(req.getGewog());
 
         sl.setApplicantCid(req.getApplicantCid());
         sl.setApplicantName(req.getApplicantName());
@@ -463,6 +423,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sl.setStatus(status);
 
         sl.setDzongkhag(req.getDzongkhag());
+        sl.setDzongkhagId(gewog != null && gewog.getDzongkhagSerialNo() != null
+                ? String.valueOf(gewog.getDzongkhagSerialNo()) : req.getDzongkhag());
         sl.setGewog(req.getGewog());
         sl.setPlaceVillage(req.getNearestVillage());
 
@@ -531,10 +493,15 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                     .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
             return toResponseFromQl(ql, fileIds);
         }
-        if (applicationNo.startsWith("MAN-SC-") || applicationNo.startsWith("MAN-SL-")) {
+        if (applicationNo.startsWith("MAN-SC-")) {
             SurfaceCollectionPermitEntity sc = scRepo.findByApplicationNo(applicationNo)
                     .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
             return toResponseFromSc(sc, fileIds);
+        }
+        if (applicationNo.startsWith("APPSL-") || applicationNo.startsWith("MAN-SL-")) {
+            StockLiftingApplication sl = stockLiftingRepository.findByApplicationNo(applicationNo)
+                    .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
+            return toResponseFromSL(sl, fileIds);
         }
         MiningLeaseApplication ml = mlRepo.findByApplicationNumber(applicationNo)
                 .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
@@ -768,9 +735,13 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .companyRegistrationNo(ql.getCompanyRegistrationNo())
                 .companyName(ql.getCompanyName())
                 .companyType(ql.getCompanyType())
+                .dzongkhag(ql.getDzongkhag())
+                .gewog(ql.getGewog())
+                .nearestVillage(ql.getPlaceVillage())
+                .permitNo(ql.getStockLiftingPermitNo())
                 .fileIds(fileIds != null ? fileIds : Collections.emptyList())
-                .createdBy(ql.getCreatedBy())
-                .createdOn(ql.getCreatedOn())
+                .createdBy(ql.getManualEntryBy())
+                .createdOn(ql.getManualEntryOn())
                 .applicationFileId(ql.getApplicationFileId())
                 .rcReportFileId(ql.getRcReportFileId())
                 .iomFileId(ql.getIomFileId())
@@ -967,6 +938,16 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .orElseThrow(() -> new BusinessException(ErrorCodes.INVALID_REQUEST, "Invalid Gewog ID: " + gewogId));
     }
 
+    /** Region comes from the gewog (t_gewog_lookup.regional_id), not the dzongkhag. */
+    private Long resolveRegionId(GewogLookup gewog) {
+        if (gewog == null) return null;
+        if (gewog.getRegionalMaster() == null) {
+            throw new BusinessException(ErrorCodes.INVALID_REQUEST,
+                    "No region is mapped to Gewog ID: " + gewog.getGewogId());
+        }
+        return gewog.getRegionalMaster().getId();
+    }
+
     private VillageLookup resolveVillage(String villageSerialNo) {
         if (villageSerialNo == null || villageSerialNo.isBlank()) return null;
         return villageLookupRepository.findByVillageSerialNo(Integer.parseInt(villageSerialNo))
@@ -1019,8 +1000,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         return switch (activityType) {
             case "MINING_LEASE" -> "MINING LEASE APPROVED";
             case "QUARRY_LEASE" -> "QUARRY LEASE APPROVED";
-            case "SURFACE_COLLECTION" -> "SC PERMIT APPROVED";
-            case "STOCK_LIFTING" -> "STOCK LIFTING APPROVED";
+            case "SURFACE_COLLECTION" -> "PERMIT_ISSUED";   // same as the regular SC permit issue
+            case "STOCK_LIFTING" -> "APPROVED";              // same as the regular stock lifting approval
             default -> "APPROVED";
         };
     }
