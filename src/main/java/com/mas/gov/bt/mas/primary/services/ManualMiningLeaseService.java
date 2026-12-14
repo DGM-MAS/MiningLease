@@ -161,6 +161,7 @@ public class ManualMiningLeaseService {
                         .orElseThrow(() -> new RuntimeException("Invalid gewog ID"));
 
                 application.setGewog(gewog);
+                application.setRegionId(gewog.getRegionalMaster() != null ? gewog.getRegionalMaster().getId() : null);
             }
 
             if (request.getNearestVillage() != null && !request.getNearestVillage().isEmpty()) {
@@ -379,6 +380,7 @@ public class ManualMiningLeaseService {
                     .orElseThrow(() -> new RuntimeException("Invalid gewog ID"));
 
             application.setGewog(gewog);
+            application.setRegionId(gewog.getRegionalMaster() != null ? gewog.getRegionalMaster().getId() : null);
         }
 
         if (request.getNearestVillage() != null && !request.getNearestVillage().isEmpty()) {
