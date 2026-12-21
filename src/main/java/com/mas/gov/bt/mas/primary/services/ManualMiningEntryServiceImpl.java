@@ -427,6 +427,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 ? String.valueOf(gewog.getDzongkhagSerialNo()) : req.getDzongkhag());
         sl.setGewog(req.getGewog());
         sl.setPlaceVillage(req.getNearestVillage());
+        sl.setIsRpBased(req.getIsRpBased());
 
         sl.setManualEntryOn(now);
         sl.setManualEntryBy(userId);
@@ -739,6 +740,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .gewog(ql.getGewog())
                 .nearestVillage(ql.getPlaceVillage())
                 .permitNo(ql.getStockLiftingPermitNo())
+                .isRpBased(ql.getIsRpBased())
                 .fileIds(fileIds != null ? fileIds : Collections.emptyList())
                 .createdBy(ql.getManualEntryBy())
                 .createdOn(ql.getManualEntryOn())

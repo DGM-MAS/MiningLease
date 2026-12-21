@@ -177,6 +177,10 @@ public class StockLiftingApplication {
     @Column(name = "dzongkhag_id")
     private String dzongkhagId;
 
+    /** true = RP-based (eligible for export); false = Direct Allocation (domestic only) */
+    @Column(name = "is_rp_based")
+    private Boolean isRpBased;
+
     @PrePersist
     public void onCreate() {
         this.createdOn = LocalDateTime.now();
