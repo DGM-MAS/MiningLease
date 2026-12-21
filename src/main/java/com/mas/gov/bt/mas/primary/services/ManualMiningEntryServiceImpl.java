@@ -92,11 +92,19 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     // so a failure provisioning the applicant's account/email can never roll back
     // (or be rolled back by) the manual-entry submission itself.
     private void registerApplicantAccountAfterCommit(ManualMiningEntryRequestDTO req) {
-        Runnable provision = () -> applicantAccountProvisioningService.provisionForApplicant(
-                req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
-                req.getApplicantContact(), req.getApplicantEmail(),
-                req.getLicenseNo(), req.getBusinessLicenseNo(),
-                req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
+        Runnable provision = () -> {
+            try {
+                applicantAccountProvisioningService.provisionForApplicant(
+                        req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
+                        req.getApplicantContact(), req.getApplicantEmail(),
+                        req.getLicenseNo(), req.getBusinessLicenseNo(),
+                        req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
+            } catch (Exception e) {
+                // The entry is already saved: a failed account set-up must not report the
+                // submission as failed (the user retries and creates duplicates).
+                log.error("Applicant account provisioning failed after manual entry was saved", e);
+            }
+        };
 
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             provision.run();
@@ -877,7 +885,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
      * Returns null when no such account exists yet (first-ever manual entry for this
      * promoter, before provisionForApplicant has run) — matches prior behavior for that case.
      */
-    private Long resolveApplicantUserId(String applicantType, String applicantCid, String licenseNo,
+    private Long resolveApplicantUserIdByType(String applicantType, String applicantCid, String licenseNo,
                                          String businessLicenseNo, String companyRegistrationNo) {
         String normalizedType = applicantType == null ? "" : applicantType.trim().toLowerCase();
         String effectiveLicenseNo = businessLicenseNo != null && !businessLicenseNo.isBlank() ? businessLicenseNo : licenseNo;
@@ -891,6 +899,21 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         }
         if (applicantCid == null || applicantCid.isBlank()) return null;
         return applicantAccountRepository.findByCid(applicantCid).map(ApplicantAccount::getId).orElse(null);
+    }
+
+    private Long resolveApplicantUserId(String applicantType, String applicantCid, String licenseNo,
+                                         String businessLicenseNo, String companyRegistrationNo) {
+        Long id = resolveApplicantUserIdByType(applicantType, applicantCid, licenseNo, businessLicenseNo, companyRegistrationNo);
+        if (id != null) return id;
+        // Fall back to the login name: the number may be registered under another applicant type.
+        String identifier = firstNonBlank(companyRegistrationNo, businessLicenseNo, licenseNo, applicantCid);
+        if (identifier == null) return null;
+        return applicantAccountRepository.findFirstByUsername(identifier.trim()).map(ApplicantAccount::getId).orElse(null);
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) if (v != null && !v.isBlank()) return v;
+        return null;
     }
 
     /** Mirrors ML/QL's own recordApprovedForThreshold — writes the shared household_permit_threshold table. */

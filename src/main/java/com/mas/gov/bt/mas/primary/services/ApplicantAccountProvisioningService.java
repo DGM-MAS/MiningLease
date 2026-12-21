@@ -80,6 +80,11 @@ public class ApplicantAccountProvisioningService {
                 case "BUSINESS_LICENSE" -> applicantAccountRepository.findByLicenseNo(identifier);
                 default -> applicantAccountRepository.findByCid(identifier);
             };
+            // The same number may already be someone's login under another type (e.g. a
+            // Registered Company entered as a Business License) - the username is unique.
+            if (existing.isEmpty()) {
+                existing = applicantAccountRepository.findFirstByUsername(identifier);
+            }
             if (existing.isPresent()) {
                 log.info("Applicant account already exists ({}: {}), reusing id {}", registrationType, identifier, existing.get().getId());
                 return existing.get().getId();

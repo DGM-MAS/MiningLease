@@ -26,6 +26,8 @@ public interface ApplicantAccountRepository extends JpaRepository<ApplicantAccou
 
     Optional<ApplicantAccount> findByCompanyRegistrationNumber(String companyRegistrationNumber);
 
+    Optional<ApplicantAccount> findFirstByUsername(String username);
+
     @Modifying
     @Query(value = """
         INSERT INTO mas_db.citizen_roles (citizen_id, role_id)
