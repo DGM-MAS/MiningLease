@@ -50,6 +50,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private final HouseholdPermitThresholdRepository householdPermitThresholdRepository;
     private final ApplicantAccountRepository applicantAccountRepository;
     private final StockLiftingMaterialRepository stockLiftingMaterialRepository;
+    private final ManualEntryApplicantLinker applicantLinker;
 
     @Autowired
     private StockLiftingRepository stockLiftingRepository;
@@ -85,7 +86,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
             default -> throw new BusinessException(ErrorCodes.INVALID_REQUEST, "Unknown activityType: " + type);
         };
 
-        registerApplicantAccountAfterCommit(request);
+        registerApplicantAccountAfterCommit(request, type, response.getApplicationNo());
 
         return response;
     }
@@ -93,12 +94,24 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     // Runs only once the submission has actually committed, in its own transaction,
     // so a failure provisioning the applicant's account/email can never roll back
     // (or be rolled back by) the manual-entry submission itself.
-    private void registerApplicantAccountAfterCommit(ManualMiningEntryRequestDTO req) {
-        Runnable provision = () -> applicantAccountProvisioningService.provisionForApplicant(
-                req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
-                req.getApplicantContact(), req.getApplicantEmail(),
-                req.getLicenseNo(), req.getBusinessLicenseNo(),
-                req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
+    // A new promoter's account only exists from this point on, so the entry (lease/permit,
+    // application master, site) is linked to it here — the entry itself was saved with a
+    // null applicant user id for them.
+    private void registerApplicantAccountAfterCommit(ManualMiningEntryRequestDTO req, String activityType,
+                                                     String applicationNo) {
+        Runnable provision = () -> {
+            Long applicantUserId = applicantAccountProvisioningService.provisionForApplicant(
+                    req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
+                    req.getApplicantContact(), req.getApplicantEmail(),
+                    req.getLicenseNo(), req.getBusinessLicenseNo(),
+                    req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
+            try {
+                applicantLinker.linkApplicant(activityType, applicationNo, applicantUserId);
+            } catch (Exception e) {
+                // The entry is already committed; never turn that into an error response
+                log.error("Could not link manual entry {} to applicant account {}", applicationNo, applicantUserId, e);
+            }
+        };
 
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             provision.run();
@@ -935,8 +948,12 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private Long resolveApplicantUserId(String applicantType, String applicantCid, String licenseNo,
                                          String businessLicenseNo, String companyRegistrationNo) {
         String normalizedType = applicantType == null ? "" : applicantType.trim().toLowerCase();
-        String effectiveLicenseNo = businessLicenseNo != null && !businessLicenseNo.isBlank() ? businessLicenseNo : licenseNo;
-        String companyRegNo = companyRegistrationNo == null ? "" : companyRegistrationNo.trim();
+        // Same identifier rules as ApplicantAccountProvisioningService, so both find the same account
+        String businessLicence = ApplicantAccountProvisioningService.identifierOrBlank(businessLicenseNo);
+        String effectiveLicenseNo = !businessLicence.isEmpty() ? businessLicence
+                : ApplicantAccountProvisioningService.identifierOrBlank(licenseNo);
+        String companyRegNo = ApplicantAccountProvisioningService.identifierOrBlank(companyRegistrationNo);
+        applicantCid = ApplicantAccountProvisioningService.identifierOrBlank(applicantCid);
 
         if ("company".equals(normalizedType) || !companyRegNo.isEmpty()) {
             return applicantAccountRepository.findByCompanyRegistrationNumber(companyRegNo).map(ApplicantAccount::getId).orElse(null);
