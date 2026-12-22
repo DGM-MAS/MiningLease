@@ -622,22 +622,37 @@ public class NotificationClient {
 
 
     /**
-     * Send approval notification to applicant.
+     * Tells the promoter that an existing, already-approved lease/permit was recorded in MAS
+     * by the department (manual entry). There is no further step for the promoter, so the
+     * email only confirms what was recorded. serviceName e.g. "Mining Lease"; siteName and
+     * validity may be null.
      */
     @Async
     public void sendApprovalManualEntryNotification(String email, String applicantName,
-                                         String applicationNumber) {
-        String subject = "Congratulations! Manual Entry Application Approved - " + applicationNumber;
-        String body = String.format("""
-                Your application %1$s for Manual Entry has been approved.
+                                                    String applicationNumber, String serviceName,
+                                                    String siteName, String validity) {
+        String subject = "Your " + serviceName + " has been recorded in MAS - " + applicationNumber;
+        StringBuilder details = new StringBuilder()
+                .append("Service: ").append(serviceName).append("\n");
+        if (siteName != null && !siteName.isBlank()) {
+            details.append("Name: ").append(siteName.trim()).append("\n");
+        }
+        details.append("Application Number: ").append(applicationNumber).append("\n");
+        if (validity != null && !validity.isBlank()) {
+            details.append("Validity: ").append(validity).append("\n");
+        }
+        String body = """
+                Your existing %s has been recorded in the Mines Administration System (MAS) \
+                by the Department of Geology and Mines, with the status approved.
 
-                Application Number: %s
+                %s
+                You can log in to MAS to view this record. If you do not have a MAS account yet, \
+                your login details are sent to you in a separate email.
 
-                Please log in to the system to:
-                1. Upload MLA for Signing
+                If any of these details are incorrect, please contact the Department of Geology and Mines.
 
-                Thank you for using our services.
-                """, applicationNumber);
+                Thank you.
+                """.formatted(serviceName, details);
 
         EmailRequest request = new EmailRequest();
         request.setTo(email);
