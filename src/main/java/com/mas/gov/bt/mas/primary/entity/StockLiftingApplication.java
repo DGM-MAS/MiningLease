@@ -177,9 +177,16 @@ public class StockLiftingApplication {
     @Column(name = "dzongkhag_id")
     private String dzongkhagId;
 
-    /** true = RP-based (eligible for export); false = Direct Allocation (domestic only) */
-    @Column(name = "is_rp_based")
+    /**
+     * true = RP-based (eligible for export); false = Direct Allocation (domestic only).
+     * Same column the stock lifting permit service writes (reservedPriceBased there).
+     */
+    @Column(name = "reserved_price_based")
     private Boolean isRpBased;
+
+    /** Comma-joined material names, as the stock lifting permit service stores them. */
+    @Column(name = "type_of_materials")
+    private String typeOfMaterials;
 
     @PrePersist
     public void onCreate() {
