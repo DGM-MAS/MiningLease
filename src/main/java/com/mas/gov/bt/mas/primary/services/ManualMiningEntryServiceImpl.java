@@ -2,6 +2,7 @@ package com.mas.gov.bt.mas.primary.services;
 
 import com.mas.gov.bt.mas.primary.dto.UserWorkloadProjection;
 import com.mas.gov.bt.mas.primary.dto.request.ManualMiningEntryRequestDTO;
+import com.mas.gov.bt.mas.primary.dto.request.StockLiftingMaterialDTO;
 import com.mas.gov.bt.mas.primary.dto.response.ManualMiningEntryResponseDTO;
 import com.mas.gov.bt.mas.primary.entity.*;
 import com.mas.gov.bt.mas.primary.exception.BusinessException;
@@ -48,6 +49,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private final HouseholdPermitThresholdEntryRepository thresholdEntryRepository;
     private final HouseholdPermitThresholdRepository householdPermitThresholdRepository;
     private final ApplicantAccountRepository applicantAccountRepository;
+    private final StockLiftingMaterialRepository stockLiftingMaterialRepository;
 
     @Autowired
     private StockLiftingRepository stockLiftingRepository;
@@ -418,9 +420,17 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
 
         // New Columns added
         sl.setValidityDate(req.getValidityDate());
-        sl.setQuantity(req.getQuantity() != null && !req.getQuantity().isBlank()
-                ? new java.math.BigDecimal(req.getQuantity())
-                : null);
+        List<StockLiftingMaterial> materials = buildStockLiftingMaterials(req.getMaterials());
+        if (!materials.isEmpty()) {
+            // Same as the permit's approval: total = sum of the approved material quantities
+            sl.setQuantity(materials.stream().map(StockLiftingMaterial::getQuantity)
+                    .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add));
+            sl.setTypeOfMaterials(materials.stream().map(StockLiftingMaterial::getTypeOfMaterial)
+                    .collect(Collectors.joining(", ")));
+        } else {
+            sl.setQuantity(parseQuantity(req.getQuantity()));
+            sl.setTypeOfMaterials(req.getTypeOfMaterials());
+        }
 
         sl.setStockLiftingPermitNo(generatePermitNumber());
         sl.setApplicationFileId(req.getApplicationFileId());
@@ -435,7 +445,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 ? String.valueOf(gewog.getDzongkhagSerialNo()) : req.getDzongkhag());
         sl.setGewog(req.getGewog());
         sl.setPlaceVillage(req.getNearestVillage());
-        sl.setIsRpBased(req.getIsRpBased());
+        sl.setIsRpBased(req.getReservedPriceBased() != null ? req.getReservedPriceBased() : req.getIsRpBased());
 
         sl.setManualEntryOn(now);
         sl.setManualEntryBy(userId);
@@ -448,6 +458,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sl.setIsActive(true);
 
         StockLiftingApplication saved = stockLiftingRepository.save(sl);
+        materials.forEach(m -> m.setStockLifting(saved));
+        List<StockLiftingMaterial> savedMaterials = stockLiftingMaterialRepository.saveAll(materials);
         saveAttachments(req.getFileIds(), saved.getApplicationNo());
         ApplicationMaster master = createApplicationMaster(saved.getApplicationNo(), slApplicantUserId, "STOCK_LIFTING", status, now);
 
@@ -460,7 +472,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
 
         notifyPromoter(req, saved.getApplicationNo());
 
-        return toResponseFromSL(saved, req.getFileIds());
+        return toResponseFromSL(saved, req.getFileIds(), savedMaterials);
     }
 
     // -------------------------------------------------------
@@ -510,7 +522,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         if (applicationNo.startsWith("APPSL-") || applicationNo.startsWith("MAN-SL-")) {
             StockLiftingApplication sl = stockLiftingRepository.findByApplicationNo(applicationNo)
                     .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
-            return toResponseFromSL(sl, fileIds);
+            return toResponseFromSL(sl, fileIds,
+                    stockLiftingMaterialRepository.findByStockLifting_IdOrderByIdAsc(sl.getId()));
         }
         MiningLeaseApplication ml = mlRepo.findByApplicationNumber(applicationNo)
                 .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
@@ -724,7 +737,9 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .build();
     }
 
-    private ManualMiningEntryResponseDTO toResponseFromSL(StockLiftingApplication ql, List<String> fileIds) {
+    /** materials == null leaves them out (list view); pass the permit's rows to include them. */
+    private ManualMiningEntryResponseDTO toResponseFromSL(StockLiftingApplication ql, List<String> fileIds,
+                                                          List<StockLiftingMaterial> materials) {
         return ManualMiningEntryResponseDTO.builder()
                 .id(ql.getId())
                 .applicationNo(ql.getApplicationNo())
@@ -749,6 +764,11 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .nearestVillage(ql.getPlaceVillage())
                 .permitNo(ql.getStockLiftingPermitNo())
                 .isRpBased(ql.getIsRpBased())
+                .reservedPriceBased(ql.getIsRpBased())
+                .typeOfMaterials(ql.getTypeOfMaterials())
+                .quantity(ql.getQuantity())
+                .validityDate(ql.getValidityDate())
+                .materials(materials == null ? null : materials.stream().map(this::toMaterialDto).toList())
                 .fileIds(fileIds != null ? fileIds : Collections.emptyList())
                 .createdBy(ql.getManualEntryBy())
                 .createdOn(ql.getManualEntryOn())
@@ -774,7 +794,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         List<ManualMiningEntryResponseDTO> combined = Stream.of(
                         mlList.stream().map(ml -> toResponseFromMl(ml, null)),
                         qlList.stream().map(ql -> toResponseFromQl(ql, null)),
-                        slList.stream().map(sl -> toResponseFromSL(sl, null)),
+                        slList.stream().map(sl -> toResponseFromSL(sl, null, null)),
                         scList.stream().map(sc -> toResponseFromSc(sc, null))
                 )
                 .flatMap(Function.identity())
@@ -961,6 +981,63 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         if (gewogId == null || gewogId.isBlank()) return null;
         return (GewogLookup) gewogLookupRepository.findByGewogId(gewogId)
                 .orElseThrow(() -> new BusinessException(ErrorCodes.INVALID_REQUEST, "Invalid Gewog ID: " + gewogId));
+    }
+
+    /**
+     * Manual entry records an already-issued permit, so each material's quantity is the
+     * approved quantity (falling back to the requested one). Mirrors the permit service's
+     * approval: units default to MT, balance = approved - used.
+     */
+    private List<StockLiftingMaterial> buildStockLiftingMaterials(List<StockLiftingMaterialDTO> dtos) {
+        if (dtos == null || dtos.isEmpty()) return new ArrayList<>();
+        List<StockLiftingMaterial> materials = new ArrayList<>();
+        for (StockLiftingMaterialDTO dto : dtos) {
+            if (dto == null || dto.getTypeOfMaterial() == null || dto.getTypeOfMaterial().isBlank()) {
+                throw new BusinessException(ErrorCodes.INVALID_REQUEST, "Material type is required for every material.");
+            }
+            String type = dto.getTypeOfMaterial().trim();
+            java.math.BigDecimal approved = dto.getQuantity() != null ? dto.getQuantity() : dto.getRequestedQuantity();
+            if (approved == null || approved.signum() <= 0) {
+                throw new BusinessException(ErrorCodes.INVALID_REQUEST,
+                        "Approved quantity must be greater than zero for material: " + type);
+            }
+            java.math.BigDecimal used = dto.getQuantityUsed() != null ? dto.getQuantityUsed() : java.math.BigDecimal.ZERO;
+            if (used.signum() < 0 || used.compareTo(approved) > 0) {
+                throw new BusinessException(ErrorCodes.INVALID_REQUEST,
+                        "Quantity used must be between zero and the approved quantity for material: " + type);
+            }
+            StockLiftingMaterial m = new StockLiftingMaterial();
+            m.setTypeOfMaterial(type);
+            m.setRequestedQuantity(dto.getRequestedQuantity() != null ? dto.getRequestedQuantity() : approved);
+            m.setQuantity(approved);
+            m.setUnits(dto.getUnits() != null && !dto.getUnits().isBlank() ? dto.getUnits().trim() : "MT");
+            m.setQuantityUsed(used);
+            m.setAvailableQuantityBalance(approved.subtract(used));
+            materials.add(m);
+        }
+        return materials;
+    }
+
+    private StockLiftingMaterialDTO toMaterialDto(StockLiftingMaterial m) {
+        return StockLiftingMaterialDTO.builder()
+                .id(m.getId())
+                .typeOfMaterial(m.getTypeOfMaterial())
+                .requestedQuantity(m.getRequestedQuantity())
+                .quantity(m.getQuantity())
+                .units(m.getUnits())
+                .quantityUsed(m.getQuantityUsed())
+                .availableQuantityBalance(m.getAvailableQuantityBalance())
+                .stockLiftingPermitId(m.getStockLifting() != null ? m.getStockLifting().getId() : null)
+                .build();
+    }
+
+    private java.math.BigDecimal parseQuantity(String quantity) {
+        if (quantity == null || quantity.isBlank()) return null;
+        try {
+            return new java.math.BigDecimal(quantity.trim());
+        } catch (NumberFormatException e) {
+            throw new BusinessException(ErrorCodes.INVALID_REQUEST, "Quantity must be a number: " + quantity);
+        }
     }
 
     /** Region comes from the gewog (t_gewog_lookup.regional_id), not the dzongkhag. */

@@ -127,6 +127,11 @@ public class ManualMiningEntryRequestDTO {
     private LocalDateTime validityDate;
 
     private String quantity;
+    // Same payload as the stock lifting permit: one entry per material with its approved
+    // quantity. When given, the permit's total quantity is the sum of these.
+    private List<StockLiftingMaterialDTO> materials;
+    // Stock lifting permit's name for RP-based; isRpBased is accepted too
+    private Boolean reservedPriceBased;
     // New columns added
     // --------------------------------------
     // comma-separated: Surface collection, Dredging, Stock lifting, Migration works

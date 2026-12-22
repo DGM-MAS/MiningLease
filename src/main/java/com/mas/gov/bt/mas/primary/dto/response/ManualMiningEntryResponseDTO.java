@@ -118,6 +118,10 @@ public class ManualMiningEntryResponseDTO {
     private Boolean isRpBased;
 
     // STOCK LIFTING FIELDS ----------------
+    private BigDecimal quantity;
+    private LocalDateTime validityDate;
+    private Boolean reservedPriceBased;
+    private List<com.mas.gov.bt.mas.primary.dto.request.StockLiftingMaterialDTO> materials;
     private String applicationFileId;
     private String rcReportFileId;
     private String iomFileId;
