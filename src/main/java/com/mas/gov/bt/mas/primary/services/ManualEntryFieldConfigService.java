@@ -256,7 +256,7 @@ public class ManualEntryFieldConfigService {
         ));
         fields.addAll(List.of(
                         field("typeOfActivity",           "Type of Activity",            "MULTI_SELECT", true,  "Surface collection, Dredging, Stock lifting, Migration works"),
-                        field("typeOfMaterials",          "Type of Materials",           "MULTI_SELECT", true,  "Stones, Sand, Boulder, Minerals"),
+                        field("typeOfMaterials",          "Type of Materials",           "MULTI_SELECT", true,  "Stones/Boulders, Sand, Construction Material, Minerals"),
                         field("collectionSite",           "Collection Site",             "MULTI_SELECT", true,  "Land surface, Riverbeds/Riverbanks, Road Right of Way, Land Developments, Others"),
                         field("proposedAreaSrf",          "Proposed Area — SRF (acres)", "DECIMAL",      false, null),
                         field("proposedAreaStateLand",    "Proposed Area — State Land",  "DECIMAL",      false, null),
