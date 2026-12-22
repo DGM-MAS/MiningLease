@@ -351,6 +351,13 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sc.setEmail(req.getApplicantEmail());
         sc.setSecurityClearanceValidity(req.getSecurityClearanceValidity());
         sc.setTaxClearanceValidity(req.getTaxClearanceValidity());
+        if (req.getPermitValidityFrom() != null && req.getPermitValidityTo() != null
+                && req.getPermitValidityTo().isBefore(req.getPermitValidityFrom())) {
+            throw new BusinessException(ErrorCodes.INVALID_REQUEST,
+                    "Permit validity (valid to) cannot be before permit validity (valid from).");
+        }
+        sc.setPermitValidityFrom(toDate(req.getPermitValidityFrom()));
+        sc.setPermitValidityTo(toDate(req.getPermitValidityTo()));
         sc.setIsStateOwned(req.getIsStateOwned());
         sc.setIsRpBased(req.getIsRpBased());
         sc.setDzongkhag(req.getDzongkhag());
@@ -717,6 +724,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .applicantEmail(sc.getEmail())
                 .securityClearanceValidity(sc.getSecurityClearanceValidity())
                 .taxClearanceValidity(sc.getTaxClearanceValidity())
+                .permitValidityFrom(toLocalDate(sc.getPermitValidityFrom()))
+                .permitValidityTo(toLocalDate(sc.getPermitValidityTo()))
                 .isStateOwned(sc.getIsStateOwned())
                 .isRpBased(sc.getIsRpBased())
                 .dzongkhag(sc.getDzongkhag())
@@ -935,11 +944,17 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         };
     }
 
-    /** "dd/MM/yyyy to dd/MM/yyyy" for leases, "until dd/MM/yyyy" for stock lifting; null if unknown. */
+    /** "dd/MM/yyyy to dd/MM/yyyy" for leases and SC permits, "until dd/MM/yyyy" otherwise; null if unknown. */
     private static String validityOf(ManualMiningEntryRequestDTO req) {
         DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy");
         if (req.getLeaseStartDate() != null && req.getLeaseEndDate() != null) {
             return req.getLeaseStartDate().format(f) + " to " + req.getLeaseEndDate().format(f);
+        }
+        if (req.getPermitValidityFrom() != null && req.getPermitValidityTo() != null) {
+            return req.getPermitValidityFrom().format(f) + " to " + req.getPermitValidityTo().format(f);
+        }
+        if (req.getPermitValidityTo() != null) {
+            return "until " + req.getPermitValidityTo().format(f);
         }
         if (req.getValidityDate() != null) {
             return "until " + req.getValidityDate().toLocalDate().format(f);
@@ -1134,6 +1149,8 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
 
     private LocalDate toLocalDate(Date date) {
         if (date == null) return null;
+        // java.sql.Date (what JDBC may hand back for a date column) throws on toInstant()
+        if (date instanceof java.sql.Date sqlDate) return sqlDate.toLocalDate();
         return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
     }
 
