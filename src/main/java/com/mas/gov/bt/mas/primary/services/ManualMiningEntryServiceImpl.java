@@ -887,7 +887,40 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
             log.warn("No promoter email for manual entry {}; approval email not sent", applicationNo);
             return;
         }
-        notificationClient.sendApprovalManualEntryNotification(email, name, applicationNo);
+        notificationClient.sendApprovalManualEntryNotification(email, name, applicationNo,
+                serviceDisplayName(req.getActivityType()), siteNameOf(req), validityOf(req));
+    }
+
+    private static String serviceDisplayName(String activityType) {
+        return switch (activityType == null ? "" : activityType.toUpperCase()) {
+            case "MINING_LEASE" -> "Mining Lease";
+            case "QUARRY_LEASE" -> "Quarry Lease";
+            case "SURFACE_COLLECTION" -> "Surface Collection Permit";
+            case "STOCK_LIFTING" -> "Stock Lifting Permit";
+            default -> "Lease/Permit";
+        };
+    }
+
+    private static String siteNameOf(ManualMiningEntryRequestDTO req) {
+        return switch (req.getActivityType() == null ? "" : req.getActivityType().toUpperCase()) {
+            case "MINING_LEASE" -> req.getNameOfMine();
+            case "QUARRY_LEASE" -> req.getNameOfQuarry();
+            case "SURFACE_COLLECTION" -> req.getNameOfSurfaceCollection();
+            case "STOCK_LIFTING" -> req.getNameOfStockLifting();
+            default -> null;
+        };
+    }
+
+    /** "dd/MM/yyyy to dd/MM/yyyy" for leases, "until dd/MM/yyyy" for stock lifting; null if unknown. */
+    private static String validityOf(ManualMiningEntryRequestDTO req) {
+        DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        if (req.getLeaseStartDate() != null && req.getLeaseEndDate() != null) {
+            return req.getLeaseStartDate().format(f) + " to " + req.getLeaseEndDate().format(f);
+        }
+        if (req.getValidityDate() != null) {
+            return "until " + req.getValidityDate().toLocalDate().format(f);
+        }
+        return null;
     }
 
     /**
