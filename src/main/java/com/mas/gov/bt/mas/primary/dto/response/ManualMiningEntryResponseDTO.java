@@ -37,6 +37,8 @@ public class ManualMiningEntryResponseDTO {
     // Location
     private String dzongkhag;
     private String gewog;
+    /** Display name for gewog (which holds the gewog code for SC/SL manual entries). Single-entry GET only. */
+    private String gewogName;
     private String nearestVillage;
     private String placeOfActivity;
     private String dungkhag;

@@ -529,13 +529,17 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         if (applicationNo.startsWith("MAN-SC-")) {
             SurfaceCollectionPermitEntity sc = scRepo.findByApplicationNo(applicationNo)
                     .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
-            return toResponseFromSc(sc, fileIds);
+            ManualMiningEntryResponseDTO dto = toResponseFromSc(sc, fileIds);
+            dto.setGewogName(gewogNameOf(sc.getGewog()));
+            return dto;
         }
         if (applicationNo.startsWith("APPSL-") || applicationNo.startsWith("MAN-SL-")) {
             StockLiftingApplication sl = stockLiftingRepository.findByApplicationNo(applicationNo)
                     .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
-            return toResponseFromSL(sl, fileIds,
+            ManualMiningEntryResponseDTO dto = toResponseFromSL(sl, fileIds,
                     stockLiftingMaterialRepository.findByStockLifting_IdOrderByIdAsc(sl.getId()));
+            dto.setGewogName(gewogNameOf(sl.getGewog()));
+            return dto;
         }
         MiningLeaseApplication ml = mlRepo.findByApplicationNumber(applicationNo)
                 .orElseThrow(() -> new BusinessException(ErrorCodes.RECORD_NOT_FOUND));
@@ -1102,6 +1106,19 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                     "No region is mapped to Gewog ID: " + gewog.getGewogId());
         }
         return gewog.getRegionalMaster().getId();
+    }
+
+    /**
+     * SC/SL manual entries store the gewog code (t_gewog_lookup.gewog_id, e.g. "0905") in their
+     * gewog column; regular applications store the name. Returns the name either way, or the
+     * stored value when the code isn't in the lookup.
+     */
+    private String gewogNameOf(String gewog) {
+        if (gewog == null || gewog.isBlank()) return null;
+        return gewogLookupRepository.findByGewogId(gewog.trim())
+                .filter(GewogLookup.class::isInstance)
+                .map(g -> ((GewogLookup) g).getGewogName())
+                .orElse(gewog);
     }
 
     private VillageLookup resolveVillage(String villageSerialNo) {
