@@ -50,6 +50,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private final HouseholdPermitThresholdRepository householdPermitThresholdRepository;
     private final ApplicantAccountRepository applicantAccountRepository;
     private final StockLiftingMaterialRepository stockLiftingMaterialRepository;
+    private final ManualEntryApplicantLinker applicantLinker;
 
     @Autowired
     private StockLiftingRepository stockLiftingRepository;
@@ -85,7 +86,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
             default -> throw new BusinessException(ErrorCodes.INVALID_REQUEST, "Unknown activityType: " + type);
         };
 
-        registerApplicantAccountAfterCommit(request);
+        registerApplicantAccountAfterCommit(request, type, response.getApplicationNo());
 
         return response;
     }
@@ -93,18 +94,29 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     // Runs only once the submission has actually committed, in its own transaction,
     // so a failure provisioning the applicant's account/email can never roll back
     // (or be rolled back by) the manual-entry submission itself.
-    private void registerApplicantAccountAfterCommit(ManualMiningEntryRequestDTO req) {
+    // A new promoter's account only exists from this point on, so the entry (lease/permit,
+    // application master, site) is linked to it here — the entry itself was saved with a
+    // null applicant user id for them.
+    private void registerApplicantAccountAfterCommit(ManualMiningEntryRequestDTO req, String activityType,
+                                                     String applicationNo) {
         Runnable provision = () -> {
+            // The entry is already saved: a failed account set-up or link must not report the
+            // submission as failed (the user retries and creates duplicates).
+            Long applicantUserId;
             try {
-                applicantAccountProvisioningService.provisionForApplicant(
+                applicantUserId = applicantAccountProvisioningService.provisionForApplicant(
                         req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
                         req.getApplicantContact(), req.getApplicantEmail(),
                         req.getLicenseNo(), req.getBusinessLicenseNo(),
                         req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
             } catch (Exception e) {
-                // The entry is already saved: a failed account set-up must not report the
-                // submission as failed (the user retries and creates duplicates).
-                log.error("Applicant account provisioning failed after manual entry was saved", e);
+                log.error("Applicant account provisioning failed after manual entry {} was saved", applicationNo, e);
+                return;
+            }
+            try {
+                applicantLinker.linkApplicant(activityType, applicationNo, applicantUserId);
+            } catch (Exception e) {
+                log.error("Could not link manual entry {} to applicant account {}", applicationNo, applicantUserId, e);
             }
         };
 
@@ -943,8 +955,12 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private Long resolveApplicantUserIdByType(String applicantType, String applicantCid, String licenseNo,
                                          String businessLicenseNo, String companyRegistrationNo) {
         String normalizedType = applicantType == null ? "" : applicantType.trim().toLowerCase();
-        String effectiveLicenseNo = businessLicenseNo != null && !businessLicenseNo.isBlank() ? businessLicenseNo : licenseNo;
-        String companyRegNo = companyRegistrationNo == null ? "" : companyRegistrationNo.trim();
+        // Same identifier rules as ApplicantAccountProvisioningService, so both find the same account
+        String businessLicence = ApplicantAccountProvisioningService.identifierOrBlank(businessLicenseNo);
+        String effectiveLicenseNo = !businessLicence.isEmpty() ? businessLicence
+                : ApplicantAccountProvisioningService.identifierOrBlank(licenseNo);
+        String companyRegNo = ApplicantAccountProvisioningService.identifierOrBlank(companyRegistrationNo);
+        applicantCid = ApplicantAccountProvisioningService.identifierOrBlank(applicantCid);
 
         if ("company".equals(normalizedType) || !companyRegNo.isEmpty()) {
             return applicantAccountRepository.findByCompanyRegistrationNumber(companyRegNo).map(ApplicantAccount::getId).orElse(null);
@@ -961,7 +977,12 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         Long id = resolveApplicantUserIdByType(applicantType, applicantCid, licenseNo, businessLicenseNo, companyRegistrationNo);
         if (id != null) return id;
         // Fall back to the login name: the number may be registered under another applicant type.
-        String identifier = firstNonBlank(companyRegistrationNo, businessLicenseNo, licenseNo, applicantCid);
+        // Placeholders such as "-" are blank here too, so they can't match a "-" login.
+        String identifier = firstNonBlank(
+                ApplicantAccountProvisioningService.identifierOrBlank(companyRegistrationNo),
+                ApplicantAccountProvisioningService.identifierOrBlank(businessLicenseNo),
+                ApplicantAccountProvisioningService.identifierOrBlank(licenseNo),
+                ApplicantAccountProvisioningService.identifierOrBlank(applicantCid));
         if (identifier == null) return null;
         return applicantAccountRepository.findFirstByUsername(identifier.trim()).map(ApplicantAccount::getId).orElse(null);
     }

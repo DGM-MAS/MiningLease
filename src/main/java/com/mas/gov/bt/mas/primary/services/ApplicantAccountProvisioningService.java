@@ -47,8 +47,8 @@ public class ApplicantAccountProvisioningService {
             String contact = trim(applicantContact);
 
             String normalizedType = trim(applicantType).toLowerCase();
-            String effectiveLicenseNo = firstNonBlank(businessLicenseNo, licenseNo);
-            String companyRegNo = trim(companyRegistrationNo);
+            String effectiveLicenseNo = firstNonBlank(identifierOrBlank(businessLicenseNo), identifierOrBlank(licenseNo));
+            String companyRegNo = identifierOrBlank(companyRegistrationNo);
 
             String registrationType;
             String identifier;
@@ -64,7 +64,7 @@ public class ApplicantAccountProvisioningService {
                 fullName = firstNonBlank(companyName, applicantName);
             } else {
                 registrationType = "INDIVIDUAL";
-                identifier = trim(applicantCid);
+                identifier = identifierOrBlank(applicantCid);
                 fullName = applicantName;
             }
 
@@ -142,6 +142,16 @@ public class ApplicantAccountProvisioningService {
             log.error("Failed to auto-register applicant account for manual entry submission (email={})", applicantEmail, e);
             return null;
         }
+    }
+
+    /**
+     * Trimmed identifier (CID / licence / company registration no.), or "" when it is empty or a
+     * placeholder such as "-" or "N/A". Without this, entries carrying "-" for "no company
+     * registration" were all keyed to one shared account with username "-".
+     */
+    public static String identifierOrBlank(String value) {
+        String v = trim(value);
+        return v.matches("(?i)-+|n/?a|nil|none|null") ? "" : v;
     }
 
     private static String trim(String value) {

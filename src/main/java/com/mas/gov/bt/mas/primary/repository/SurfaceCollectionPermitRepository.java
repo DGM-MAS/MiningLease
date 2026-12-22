@@ -2,6 +2,7 @@ package com.mas.gov.bt.mas.primary.repository;
 
 import com.mas.gov.bt.mas.primary.entity.SurfaceCollectionPermitEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -58,4 +59,10 @@ public interface SurfaceCollectionPermitRepository extends JpaRepository<Surface
             @Param("from") java.util.Date from,
             @Param("toExclusive") java.util.Date toExclusive,
             @Param("draftStatus") String draftStatus);
+
+    // created_by is mapped updatable=false, so an entity save would skip it; a bulk update doesn't.
+    // Fills it only when empty (manual entry for a promoter whose account was created afterwards).
+    @Modifying
+    @Query("UPDATE SurfaceCollectionPermitEntity p SET p.createdBy = :userId WHERE p.applicationNo = :applicationNo AND p.createdBy IS NULL")
+    int linkCreatedByIfMissing(@Param("applicationNo") String applicationNo, @Param("userId") Long userId);
 }
