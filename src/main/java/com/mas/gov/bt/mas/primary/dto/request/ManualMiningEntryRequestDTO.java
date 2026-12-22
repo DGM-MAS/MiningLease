@@ -115,6 +115,9 @@ public class ManualMiningEntryRequestDTO {
     // -------------------------------------------------------
     private String nameOfSurfaceCollection; // SC only
     private String nameOfStockLifting;      // Stock Lifting only
+    // Surface collection permit validity (yyyy-MM-dd)
+    private LocalDate permitValidityFrom;   // SC only
+    private LocalDate permitValidityTo;     // SC only
 
     // STOCK LIFTING FIELDS ----------------
     private String applicationFileId;

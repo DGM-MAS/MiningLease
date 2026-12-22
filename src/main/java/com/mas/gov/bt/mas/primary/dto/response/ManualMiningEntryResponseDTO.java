@@ -103,6 +103,8 @@ public class ManualMiningEntryResponseDTO {
     // Surface Collection / Stock Lifting — Details
     private String nameOfSurfaceCollection;
     private String nameOfStockLifting;
+    private LocalDate permitValidityFrom;   // SC only
+    private LocalDate permitValidityTo;     // SC only
     private String typeOfActivity;
     private String typeOfMaterials;
     private String collectionSite;
