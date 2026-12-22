@@ -100,15 +100,22 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
     private void registerApplicantAccountAfterCommit(ManualMiningEntryRequestDTO req, String activityType,
                                                      String applicationNo) {
         Runnable provision = () -> {
-            Long applicantUserId = applicantAccountProvisioningService.provisionForApplicant(
-                    req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
-                    req.getApplicantContact(), req.getApplicantEmail(),
-                    req.getLicenseNo(), req.getBusinessLicenseNo(),
-                    req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
+            // The entry is already saved: a failed account set-up or link must not report the
+            // submission as failed (the user retries and creates duplicates).
+            Long applicantUserId;
+            try {
+                applicantUserId = applicantAccountProvisioningService.provisionForApplicant(
+                        req.getApplicantType(), req.getApplicantCid(), req.getApplicantName(),
+                        req.getApplicantContact(), req.getApplicantEmail(),
+                        req.getLicenseNo(), req.getBusinessLicenseNo(),
+                        req.getCompanyRegistrationNo(), req.getCompanyName(), req.getCompanyType());
+            } catch (Exception e) {
+                log.error("Applicant account provisioning failed after manual entry {} was saved", applicationNo, e);
+                return;
+            }
             try {
                 applicantLinker.linkApplicant(activityType, applicationNo, applicantUserId);
             } catch (Exception e) {
-                // The entry is already committed; never turn that into an error response
                 log.error("Could not link manual entry {} to applicant account {}", applicationNo, applicantUserId, e);
             }
         };
@@ -945,7 +952,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
      * Returns null when no such account exists yet (first-ever manual entry for this
      * promoter, before provisionForApplicant has run) — matches prior behavior for that case.
      */
-    private Long resolveApplicantUserId(String applicantType, String applicantCid, String licenseNo,
+    private Long resolveApplicantUserIdByType(String applicantType, String applicantCid, String licenseNo,
                                          String businessLicenseNo, String companyRegistrationNo) {
         String normalizedType = applicantType == null ? "" : applicantType.trim().toLowerCase();
         // Same identifier rules as ApplicantAccountProvisioningService, so both find the same account
@@ -963,6 +970,26 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         }
         if (applicantCid == null || applicantCid.isBlank()) return null;
         return applicantAccountRepository.findByCid(applicantCid).map(ApplicantAccount::getId).orElse(null);
+    }
+
+    private Long resolveApplicantUserId(String applicantType, String applicantCid, String licenseNo,
+                                         String businessLicenseNo, String companyRegistrationNo) {
+        Long id = resolveApplicantUserIdByType(applicantType, applicantCid, licenseNo, businessLicenseNo, companyRegistrationNo);
+        if (id != null) return id;
+        // Fall back to the login name: the number may be registered under another applicant type.
+        // Placeholders such as "-" are blank here too, so they can't match a "-" login.
+        String identifier = firstNonBlank(
+                ApplicantAccountProvisioningService.identifierOrBlank(companyRegistrationNo),
+                ApplicantAccountProvisioningService.identifierOrBlank(businessLicenseNo),
+                ApplicantAccountProvisioningService.identifierOrBlank(licenseNo),
+                ApplicantAccountProvisioningService.identifierOrBlank(applicantCid));
+        if (identifier == null) return null;
+        return applicantAccountRepository.findFirstByUsername(identifier.trim()).map(ApplicantAccount::getId).orElse(null);
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) if (v != null && !v.isBlank()) return v;
+        return null;
     }
 
     /** Mirrors ML/QL's own recordApprovedForThreshold — writes the shared household_permit_threshold table. */

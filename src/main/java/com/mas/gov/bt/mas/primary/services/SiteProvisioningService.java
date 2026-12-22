@@ -149,7 +149,10 @@ public class SiteProvisioningService {
         site.setLeaseApplicationId(app.getId());
         site.setLeaseApplicationNumber(app.getApplicationNo());
         applyLocation(site, app.getGewog(), app.getDzongkhagId() != null ? app.getDzongkhagId() : app.getDzongkhag());
-        site.setPlace(joinLocation(app.getPlaceVillage(), app.getGewog(), app.getDzongkhag()));
+        // Manual entries store the gewog as a code ("0101"); show its name in the place text
+        GewogLookup slGewog = resolveGewog(app.getGewog(), app.getDzongkhagId());
+        String gewogName = slGewog != null && slGewog.getGewogName() != null ? slGewog.getGewogName() : app.getGewog();
+        site.setPlace(joinLocation(app.getPlaceVillage(), gewogName, app.getDzongkhag()));
         site.setCreatedBy("system-stocklifting-approval");
         siteMasterRepository.save(site);
         log.info("Provisioned site '{}' for approved stock lifting application {}", site.getSiteName(), app.getApplicationNo());

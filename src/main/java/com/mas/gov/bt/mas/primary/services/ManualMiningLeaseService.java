@@ -213,7 +213,14 @@ public class ManualMiningLeaseService {
             application.setIsManualEntry("TRUE");
             application.setApprovedAt(now);
             application.setCreatedBy(userId);
-            application.setLeaseStartDate(LocalDate.from(now.plusYears(Long.parseLong(request.getProposedLeasePeriod()))));
+            // Lease starts today and runs for the proposed period (it used to set the START
+            // date to today + period, and never set the end date).
+            LocalDate leaseStart = now.toLocalDate();
+            application.setLeaseStartDate(leaseStart);
+            Integer leaseYears = parseLeaseYears(request.getProposedLeasePeriod());
+            if (leaseYears != null) {
+                application.setLeaseEndDate(leaseStart.plusYears(leaseYears));
+            }
             miningLeaseApplicationRepository.save(application);
 
             if (!isDraft) {
@@ -294,7 +301,7 @@ public class ManualMiningLeaseService {
             task.setAssignedByUserId(userId);
             task.setTaskStatus(master.getCurrentStatus());
 
-            task.setDeadlineDate(now.plusDays('2'));
+            task.setDeadlineDate(now.plusDays(2)); // was plusDays('2') = 50 days
             task.setCreatedBy(userId);
 
             TaskManagement savedTask = taskManagementRepository.save(task);
@@ -484,5 +491,13 @@ public class ManualMiningLeaseService {
         }
 
         return applications.map(mapper::toListResponse);
+    }
+
+    /** Whole years from the proposed lease period ("30", "30 years"); null if none. */
+    private static Integer parseLeaseYears(String period) {
+        if (period == null) return null;
+        String digits = period.replaceAll("[^0-9]", "");
+        if (digits.isEmpty() || digits.length() > 3) return null;
+        return Integer.parseInt(digits);
     }
 }

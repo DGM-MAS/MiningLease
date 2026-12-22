@@ -8,6 +8,7 @@
 --   company (or a company registration no.) -> t_citizens.company_registration_number
 --   licensed (or a licence no.)             -> t_citizens.license_no (business licence first)
 --   otherwise                               -> t_citizens.cid
+--   then, if nothing matched, t_citizens.username = that number (as the code does)
 -- surface_collection_permit keeps only the CID, so those match on CID alone.
 -- Only NULL values are filled. Safe to re-run.
 
@@ -57,11 +58,16 @@ keyed AS (
       FROM cleaned
 )
 SELECT k.lease_type, k.app_no,
-       CASE k.key_type
-           WHEN 'CRN'     THEN (SELECT c.id FROM mas_db.t_citizens c WHERE c.company_registration_number = k.crn ORDER BY c.id LIMIT 1)
-           WHEN 'LICENSE' THEN (SELECT c.id FROM mas_db.t_citizens c WHERE c.license_no = k.licence ORDER BY c.id LIMIT 1)
-           ELSE                (SELECT c.id FROM mas_db.t_citizens c WHERE c.cid = k.cid ORDER BY c.id LIMIT 1)
-       END AS user_id
+       COALESCE(
+           CASE k.key_type
+               WHEN 'CRN'     THEN (SELECT c.id FROM mas_db.t_citizens c WHERE c.company_registration_number = k.crn ORDER BY c.id LIMIT 1)
+               WHEN 'LICENSE' THEN (SELECT c.id FROM mas_db.t_citizens c WHERE c.license_no = k.licence ORDER BY c.id LIMIT 1)
+               ELSE                (SELECT c.id FROM mas_db.t_citizens c WHERE c.cid = k.cid ORDER BY c.id LIMIT 1)
+           END,
+           -- same fallback as the code: the number may be someone's login under another type
+           (SELECT c.id FROM mas_db.t_citizens c
+             WHERE c.username = COALESCE(nullif(k.crn, ''), k.licence, k.cid) ORDER BY c.id LIMIT 1)
+       ) AS user_id
   FROM keyed k;
 
 DELETE FROM manual_entry_links WHERE user_id IS NULL;
