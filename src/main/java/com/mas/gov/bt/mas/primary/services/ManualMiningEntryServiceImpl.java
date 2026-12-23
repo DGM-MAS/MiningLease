@@ -370,7 +370,10 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sc.setProposedAreaStateLand(req.getProposedAreaStateLand());
         sc.setProposedAreaPrivate(req.getProposedAreaPrivate());
         sc.setProposedAreaRow(req.getProposedAreaRow());
-        sc.setPermitNo(req.getPermitNo());
+        // Keep the permit number the officer entered; generate one like the regular permit issue if none was sent
+        sc.setPermitNo(req.getPermitNo() != null && !req.getPermitNo().isBlank()
+                ? req.getPermitNo().trim() : generateScPermitNumber());
+        sc.setPermitFileId(req.getPermitFileId());
         sc.setEcNo(req.getEcNo());
         sc.setEcValidUpto(req.getEcValidUpto());
         sc.setAttachmentMapFileId(req.getAttachmentMapFileId());
@@ -451,7 +454,9 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
             sl.setTypeOfMaterials(req.getTypeOfMaterials());
         }
 
-        sl.setStockLiftingPermitNo(generatePermitNumber());
+        // Keep the permit number the officer entered; generate one like the regular permit approval if none was sent
+        sl.setStockLiftingPermitNo(req.getPermitNo() != null && !req.getPermitNo().isBlank()
+                ? req.getPermitNo().trim() : generatePermitNumber());
         sl.setApplicationFileId(req.getApplicationFileId());
         sl.setPermitFileId(req.getPermitFileId());
         sl.setIomFileId(req.getIomFileId());
@@ -739,6 +744,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .proposedAreaPrivate(sc.getProposedAreaPrivate())
                 .proposedAreaRow(sc.getProposedAreaRow())
                 .permitNo(sc.getPermitNo())
+                .permitFileId(sc.getPermitFileId())
                 .ecNo(sc.getEcNo())
                 .ecValidUpto(sc.getEcValidUpto())
                 .attachmentMapFileId(sc.getAttachmentMapFileId())
@@ -1207,9 +1213,30 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         };
     }
 
-    // STOCK LIFTING PERMIT NUMBER GENERATOR
-    private String generatePermitNumber() {
+    // STOCK LIFTING PERMIT NUMBER GENERATOR — SLP-yyyyMMddNNNNN. The monthly count can
+    // repeat a number (concurrent entries, deleted rows), so step past any number already taken.
+    private synchronized String generatePermitNumber() {
         String date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        return "SLP-" + date + String.format("%05d", monthlySequence());
+        long seq = monthlySequence();
+        String permitNo = "SLP-" + date + String.format("%05d", seq);
+        while (stockLiftingRepository.findByStockLiftingPermitNo(permitNo).isPresent()) {
+            permitNo = "SLP-" + date + String.format("%05d", ++seq);
+        }
+        return permitNo;
+    }
+
+    // SURFACE COLLECTION PERMIT NUMBER GENERATOR — same SCP-yyyyMMddNNNNN format as
+    // SurfaceCollectionReviewServiceImpl. The count can repeat a number (concurrent issue,
+    // deleted rows), so step past any number already taken.
+    private synchronized String generateScPermitNumber() {
+        String date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        YearMonth currentMonth = YearMonth.now();
+        long seq = scRepo.countByMonth(currentMonth.atDay(1).atStartOfDay(),
+                currentMonth.plusMonths(1).atDay(1).atStartOfDay()) + 1;
+        String permitNo = "SCP-" + date + String.format("%05d", seq);
+        while (scRepo.existsByPermitNo(permitNo)) {
+            permitNo = "SCP-" + date + String.format("%05d", ++seq);
+        }
+        return permitNo;
     }
 }
