@@ -24,7 +24,7 @@ public interface SurfaceCollectionPermitRepository extends JpaRepository<Surface
 
     Optional<SurfaceCollectionPermitEntity> findByApplicationNo(String applicationNumber);
 
-    boolean existsByPermitNo(String permitNo);
+    boolean existsByPermitNoIgnoreCase(String permitNo);
 
     @Query("""
         SELECT MAX(CAST(SUBSTRING(a.applicationNo, LENGTH(:prefix) + 1) AS int))
