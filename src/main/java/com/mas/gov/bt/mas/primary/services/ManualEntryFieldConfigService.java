@@ -262,7 +262,7 @@ public class ManualEntryFieldConfigService {
                         field("proposedAreaStateLand",    "Proposed Area — State Land",  "DECIMAL",      false, null),
                         field("proposedAreaPrivate",      "Proposed Area — Private",     "DECIMAL",      false, null),
                         field("proposedAreaRow",          "Proposed Area — ROW",         "DECIMAL",      false, null),
-                        field("permitNo",                 "Permit Number",               "TEXT",         false,  null),
+                        field("permitNo",                 "Permit Number",               "TEXT",         false,  "Leave blank to generate one"),
                         field("ecNo",                     "EC Number",                   "TEXT",         false, null),
                         field("securityClearanceValidity","Security Clearance Validity", "TEXT",         false, null),
                         field("taxClearanceValidity",     "Tax Clearance Validity",      "TEXT",         false, null),
@@ -270,6 +270,10 @@ public class ManualEntryFieldConfigService {
                         field("eligibleForExport",        "Eligible for Export",         "TEXT",         false, "Yes or No"),
                         field("isRpBased",                "RP Based",                    "BOOLEAN",      false, "true = RP-based (export eligible); false = Direct Allocation (domestic)")
                 ));
+        if (isSurfaceCollection) {
+            fields.add(field("permitValidityFrom", "Permit Valid From", "DATE", false, "yyyy-MM-dd"));
+            fields.add(field("permitValidityTo",   "Permit Valid To",   "DATE", false, "yyyy-MM-dd"));
+        }
 
         return SectionConfig.builder()
                 .sectionKey("ACTIVITY_DETAILS")
@@ -283,6 +287,7 @@ public class ManualEntryFieldConfigService {
                 .sectionKey("DOCUMENTS")
                 .label("Documents")
                 .fields(List.of(
+                        field("permitFileId",                "Permit Document",           "FILE_ID", false, null),
                         field("attachmentMapFileId",         "Attachment Map",            "FILE_ID", false, null),
                         field("recommendationLetterFileId",  "Recommendation Letter",     "FILE_ID", false, null),
                         field("scConsentLetterFileId",       "Consent Letter",            "FILE_ID", false, null),
