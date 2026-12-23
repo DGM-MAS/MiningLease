@@ -370,9 +370,19 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sc.setProposedAreaStateLand(req.getProposedAreaStateLand());
         sc.setProposedAreaPrivate(req.getProposedAreaPrivate());
         sc.setProposedAreaRow(req.getProposedAreaRow());
-        // Keep the permit number the officer entered; generate one like the regular permit issue if none was sent
-        sc.setPermitNo(req.getPermitNo() != null && !req.getPermitNo().isBlank()
-                ? req.getPermitNo().trim() : generateScPermitNumber());
+        // Keep the permit number the officer entered (it must not already exist);
+        // generate one like the regular permit issue if none was sent
+        String scPermitNo;
+        if (req.getPermitNo() != null && !req.getPermitNo().isBlank()) {
+            scPermitNo = req.getPermitNo().trim();
+            if (scRepo.existsByPermitNoIgnoreCase(scPermitNo)) {
+                throw new BusinessException(ErrorCodes.INVALID_REQUEST,
+                        "Permit number " + scPermitNo + " already exists for another surface collection permit.");
+            }
+        } else {
+            scPermitNo = generateScPermitNumber();
+        }
+        sc.setPermitNo(scPermitNo);
         sc.setPermitFileId(req.getPermitFileId());
         sc.setEcNo(req.getEcNo());
         sc.setEcValidUpto(req.getEcValidUpto());
@@ -454,9 +464,19 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
             sl.setTypeOfMaterials(req.getTypeOfMaterials());
         }
 
-        // Keep the permit number the officer entered; generate one like the regular permit approval if none was sent
-        sl.setStockLiftingPermitNo(req.getPermitNo() != null && !req.getPermitNo().isBlank()
-                ? req.getPermitNo().trim() : generatePermitNumber());
+        // Keep the permit number the officer entered (it must not already exist);
+        // generate one like the regular permit approval if none was sent
+        String slPermitNo;
+        if (req.getPermitNo() != null && !req.getPermitNo().isBlank()) {
+            slPermitNo = req.getPermitNo().trim();
+            if (stockLiftingRepository.existsByStockLiftingPermitNoIgnoreCase(slPermitNo)) {
+                throw new BusinessException(ErrorCodes.INVALID_REQUEST,
+                        "Permit number " + slPermitNo + " already exists for another stock lifting permit.");
+            }
+        } else {
+            slPermitNo = generatePermitNumber();
+        }
+        sl.setStockLiftingPermitNo(slPermitNo);
         sl.setApplicationFileId(req.getApplicationFileId());
         sl.setPermitFileId(req.getPermitFileId());
         sl.setIomFileId(req.getIomFileId());
@@ -1219,7 +1239,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         String date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
         long seq = monthlySequence();
         String permitNo = "SLP-" + date + String.format("%05d", seq);
-        while (stockLiftingRepository.findByStockLiftingPermitNo(permitNo).isPresent()) {
+        while (stockLiftingRepository.existsByStockLiftingPermitNoIgnoreCase(permitNo)) {
             permitNo = "SLP-" + date + String.format("%05d", ++seq);
         }
         return permitNo;
@@ -1234,7 +1254,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         long seq = scRepo.countByMonth(currentMonth.atDay(1).atStartOfDay(),
                 currentMonth.plusMonths(1).atDay(1).atStartOfDay()) + 1;
         String permitNo = "SCP-" + date + String.format("%05d", seq);
-        while (scRepo.existsByPermitNo(permitNo)) {
+        while (scRepo.existsByPermitNoIgnoreCase(permitNo)) {
             permitNo = "SCP-" + date + String.format("%05d", ++seq);
         }
         return permitNo;

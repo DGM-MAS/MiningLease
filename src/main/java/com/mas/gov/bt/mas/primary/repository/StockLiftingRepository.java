@@ -26,6 +26,8 @@ public interface StockLiftingRepository extends JpaRepository<StockLiftingApplic
 
     Optional<StockLiftingApplication> findByStockLiftingPermitNo(String appNo);
 
+    boolean existsByStockLiftingPermitNoIgnoreCase(String permitNo);
+
     Optional<StockLiftingApplication> findByApplicationNo(String appNo);
 
     /**
