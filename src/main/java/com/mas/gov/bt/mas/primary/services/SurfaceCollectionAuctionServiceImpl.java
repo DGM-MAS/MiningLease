@@ -123,6 +123,8 @@ public class SurfaceCollectionAuctionServiceImpl implements SurfaceCollectionAuc
             userName = applicantNameDetails.getUsername();
         }
 
+        String submitterName = auctionRepository.findStaffFullName(userId);
+
         try {
             SurfaceCollectionAuctionApplication entity =
                 SurfaceCollectionAuctionApplication.builder()
@@ -137,7 +139,7 @@ public class SurfaceCollectionAuctionServiceImpl implements SurfaceCollectionAuc
                         .gewogId(gewogLookup)
                         .villageId(villageLookup)
                         .regionId(regionMaster)
-                        .submittedBy(userName)
+                        .submittedBy(submitterName != null ? submitterName : userName)
                         .createdOn(LocalDateTime.now())
                         .build();
 

@@ -297,13 +297,8 @@ public class SurfaceCollectionBankGuaranteeServiceImpl
         surfaceCollectionAuctionListResponseDTO.setId( surfaceCollectionAuctionApplication1.getId());
 
         if(surfaceCollectionAuctionApplication1.getAssignedMdUserId()!=null) {
-            UserWorkloadProjection MDUserDetails =
-                    surfaceCollectionAuctionRepository
-                            .findUserDetails(
-                                    surfaceCollectionAuctionApplication1.getAssignedMdUserId()
-                            );
-
-            surfaceCollectionAuctionListResponseDTO.setAssignedMdUserName(MDUserDetails.getUsername());
+            surfaceCollectionAuctionListResponseDTO.setAssignedMdUserName(
+                    surfaceCollectionAuctionRepository.findStaffFullName(surfaceCollectionAuctionApplication1.getAssignedMdUserId()));
         }else {
             surfaceCollectionAuctionListResponseDTO.setAssignedMdUserName(null);
         }

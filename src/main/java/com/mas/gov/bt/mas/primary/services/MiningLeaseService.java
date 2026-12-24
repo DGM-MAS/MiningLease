@@ -3435,8 +3435,7 @@ public class MiningLeaseService {
                     .findFirst()
                     .ifPresent(t -> {
                         response.setAssignedEngineerUserId(t.getAssignedToUserId());
-                        UserWorkloadProjection engineer = miningLeaseApplicationRepository.findUserDetails(t.getAssignedToUserId());
-                        response.setAssignedEngineerName(engineer != null ? engineer.getUsername() : null);
+                        response.setAssignedEngineerName(miningLeaseApplicationRepository.findStaffFullName(t.getAssignedToUserId()));
                     });
             return response;
         });

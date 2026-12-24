@@ -192,4 +192,8 @@ SELECT
 )
 """, nativeQuery = true)
     Integer countMiningLeasesForGrouping(@Param("groupingType") String groupingType, @Param("groupingKey") String groupingKey);
+
+    /** Staff member's full name for display (staff usernames are CID numbers). */
+    @Query(value = "SELECT NULLIF(TRIM(u.full_name), '') FROM mas_db.users u WHERE u.id = :userId", nativeQuery = true)
+    String findStaffFullName(@Param("userId") Long userId);
 }
