@@ -361,7 +361,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sc.setIsStateOwned(req.getIsStateOwned());
         sc.setIsRpBased(req.getIsRpBased());
         sc.setDzongkhag(req.getDzongkhag());
-        sc.setGewog(req.getGewog());
+        sc.setGewog(gewogNameOrRaw(gewog, req.getGewog()));
         sc.setPlaceVillage(req.getNearestVillage());
         sc.setTypeOfActivity(req.getTypeOfActivity());
         sc.setTypeOfMaterials(req.getTypeOfMaterials());
@@ -487,7 +487,7 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
         sl.setDzongkhag(req.getDzongkhag());
         sl.setDzongkhagId(gewog != null && gewog.getDzongkhagSerialNo() != null
                 ? String.valueOf(gewog.getDzongkhagSerialNo()) : req.getDzongkhag());
-        sl.setGewog(req.getGewog());
+        sl.setGewog(gewogNameOrRaw(gewog, req.getGewog()));
         sl.setPlaceVillage(req.getNearestVillage());
         sl.setIsRpBased(req.getReservedPriceBased() != null ? req.getReservedPriceBased() : req.getIsRpBased());
 
@@ -1160,6 +1160,12 @@ public class ManualMiningEntryServiceImpl implements ManualMiningEntryService {
                 .filter(GewogLookup.class::isInstance)
                 .map(g -> ((GewogLookup) g).getGewogName())
                 .orElse(gewog);
+    }
+
+    /** SC/SL store the gewog as its name, like the regular application forms; the form sends the code. */
+    private static String gewogNameOrRaw(GewogLookup gewog, String raw) {
+        return gewog != null && gewog.getGewogName() != null && !gewog.getGewogName().isBlank()
+                ? gewog.getGewogName().trim() : raw;
     }
 
     private VillageLookup resolveVillage(String villageSerialNo) {
