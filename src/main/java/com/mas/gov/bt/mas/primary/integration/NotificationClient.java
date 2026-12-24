@@ -37,6 +37,9 @@ public class NotificationClient {
     @Value("${app.email.enabled:true}")
     private boolean emailEnabled;
 
+    @Value("${app.frontend.base-url}")
+    private String frontendBaseUrl;
+
     @Value("${app.notification.api-url}")
     private String notificationApiUrl;
 
@@ -134,7 +137,7 @@ public class NotificationClient {
             default -> "Individual";
         };
 
-        String subject = "Welcome to MAS - Your Account Has Been Created";
+        String subject = "Registration Successful - Mines Administration System";
         String htmlContent = String.format("""
                 <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto;">
                     <div style="background-color: #28a745; color: white; padding: 20px; text-align: center; border-radius: 5px 5px 0 0;">
@@ -142,13 +145,14 @@ public class NotificationClient {
                     </div>
                     <div style="background-color: #f9f9f9; padding: 30px; border: 1px solid #ddd; border-radius: 0 0 5px 5px;">
                         <p>Dear %s,</p>
-                        <p>Your %s account has been automatically created in the Mines Administration System (MAS)
-                        following your recent manual-entry application submission.</p>
+                        <p>Congratulations, you are successfully registered in the Mines Administration System.</p>
+                        <p>Account type: <strong>%s</strong></p>
                         <div style="background-color: #fff; padding: 15px; border-left: 4px solid #28a745; margin: 20px 0;">
                             <h3 style="margin-top:0;">Your Login Credentials</h3>
                             <p><strong>Username:</strong><br><span style="font-family: monospace; color:#28a745;">%s</span></p>
                             <p><strong>Temporary Password:</strong><br><span style="font-family: monospace; color:#28a745;">%s</span></p>
                         </div>
+                        <p>Visit <a href="%s">%s</a> to login.</p>
                         <div style="background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0;">
                             <strong>Important Security Notice:</strong>
                             <ul>
@@ -159,7 +163,8 @@ public class NotificationClient {
                         <p>You can log in to the system to track the status of your application.</p>
                     </div>
                 </div>
-                """, fullName, typeDisplay, username, tempPassword);
+                """, fullName, typeDisplay, username, tempPassword,
+                frontendBaseUrl + "/auth/citizenslogin", frontendBaseUrl);
 
         try {
             sendHtmlEmail(to, subject, htmlContent);
@@ -217,8 +222,12 @@ public class NotificationClient {
      */
     @Async
     public void sendApplicantAccountCredentialsSms(String phoneNumber, String username, String tempPassword) {
-        String message = "Welcome to MAS! Your username: " + username + ", Temporary password: " + tempPassword
-                + ". Please change your password on first login.";
+        // Same wording as SmsService.sendCitizenRegisteredSms in mas-backend-masters
+        String message = "Congratulations, you are successfully registered in the Mines Administration System.\n\n"
+                + "Your login credentials:\n\n"
+                + "Username:\n" + username + "\n\n"
+                + "Temporary Password:\n" + tempPassword + "\n\n"
+                + "Visit: " + frontendBaseUrl + "\nto login. Please change your password after you log in.";
         sendSms(phoneNumber, message);
     }
 
