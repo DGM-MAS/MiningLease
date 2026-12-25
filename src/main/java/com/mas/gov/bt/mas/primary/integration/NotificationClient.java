@@ -58,6 +58,32 @@ public class NotificationClient {
 
     private static final Logger logger = LoggerFactory.getLogger(NotificationClient.class);
 
+    // Emails posted to the email builder (mas-backend-masters /send) get this link added
+    // there. Only the emails sent directly from here (sendEmail / sendHtmlEmail) add it,
+    // with the same wording, so no email carries it twice.
+    static final String SYSTEM_URL = "https://dgm.systems.gov.bt/";
+    private static final String SYSTEM_LINK_TEXT = "Access the DGM system here: " + SYSTEM_URL;
+    private static final String SYSTEM_LINK_HTML =
+            "<p style=\"font-size:14px;\">Access the DGM system here: <a href=\"" + SYSTEM_URL
+            + "\" style=\"color:#0066cc;\">" + SYSTEM_URL + "</a></p>\n";
+
+    static String addSystemLinkText(String body) {
+        String text = body == null ? "" : body.stripTrailing();
+        return text.isEmpty() ? SYSTEM_LINK_TEXT : text + "\n\n" + SYSTEM_LINK_TEXT;
+    }
+
+    /** Puts the link at the end of the main content box (last closing div), else at the end. */
+    static String addSystemLinkHtml(String html) {
+        if (html == null) return SYSTEM_LINK_HTML;
+        int at = html.lastIndexOf("</div>");
+        int innerAt = at > 0 ? html.lastIndexOf("</div>", at - 1) : -1;
+        // the templates here are an outer wrapper div around a content div: go inside the content box
+        int insertAt = innerAt >= 0 ? innerAt : at;
+        return insertAt >= 0
+                ? html.substring(0, insertAt) + SYSTEM_LINK_HTML + html.substring(insertAt)
+                : html + SYSTEM_LINK_HTML;
+    }
+
     private final RestTemplate restTemplate;
 
     public NotificationClient(JavaMailSender mailSender, RestTemplate restTemplate) {
@@ -80,7 +106,7 @@ public class NotificationClient {
             message.setFrom(fromAddress);
             message.setTo(to);
             message.setSubject(subject);
-            message.setText(body);
+            message.setText(addSystemLinkText(body));
 
             mailSender.send(message);
             log.info("Email sent successfully to: {}", to);
@@ -106,7 +132,7 @@ public class NotificationClient {
             helper.setFrom(fromAddress, fromName);
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+            helper.setText(addSystemLinkHtml(htmlContent), true);
 
             mailSender.send(message);
             log.info("HTML email sent successfully to: {}", to);
