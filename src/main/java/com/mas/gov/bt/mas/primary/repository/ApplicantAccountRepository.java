@@ -18,8 +18,6 @@ public interface ApplicantAccountRepository extends JpaRepository<ApplicantAccou
 
     boolean existsByCompanyRegistrationNumber(String companyRegistrationNumber);
 
-    boolean existsByEmail(String email);
-
     Optional<ApplicantAccount> findByCid(String cid);
 
     Optional<ApplicantAccount> findByLicenseNo(String licenseNo);
