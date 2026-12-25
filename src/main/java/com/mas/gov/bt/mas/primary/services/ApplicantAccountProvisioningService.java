@@ -94,10 +94,9 @@ public class ApplicantAccountProvisioningService {
                 log.info("Skipping applicant account provisioning - no email or contact number supplied, no way to deliver credentials");
                 return null;
             }
-            if (!email.isEmpty() && applicantAccountRepository.existsByEmail(email)) {
-                log.info("An account already exists with email {}, skipping auto-registration to avoid a conflicting duplicate", email);
-                return null;
-            }
+            // The email may already belong to another login (e.g. the owner's individual
+            // account when this entry is for their company). That is allowed: each login is
+            // keyed by its own username, and the new account keeps the email too.
 
             String tempPassword = PasswordGenerator.generatePassword(12);
 
